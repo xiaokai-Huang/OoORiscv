@@ -170,18 +170,22 @@
 // read_reg function
 `ifdef use_m_extension
     `define read_reg(raddr, rdata) \
-        if (raddr == 6'b0) \
-            rdata = 32'b0; \
-        else if (alu0_wflag_i && (alu0_waddr_i == raddr)) \
+        if (alu0_wflag_i && (alu0_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = alu0_wdata_i; \
-        else if (alu1_wflag_i && (alu1_waddr_i == raddr)) \
+        else if (alu1_wflag_i && (alu1_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = alu1_wdata_i; \
-        else if (mem_wflag_i && (mem_waddr_i == raddr)) \
+        else if (mem_wflag_i && (mem_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = mem_wdata_i; \
-        else if (mul_wflag_i && (mul_waddr_i == raddr)) \
+        else if (mul_wflag_i && (mul_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = mul_wdata_i; \
-        else \
-            rdata = regs[raddr];
+        else begin \
+            case (raddr[5:4]) \
+                2'd0: rdata = regs_b0[raddr[3:0]]; \
+                2'd1: rdata = regs_b1[raddr[3:0]]; \
+                2'd2: rdata = regs_b2[raddr[3:0]]; \
+                2'd3: rdata = regs_b3[raddr[3:0]]; \
+            endcase \
+        end
 `else
     `define read_reg(raddr, rdata) \
         if (raddr == 6'b0) \
@@ -192,8 +196,14 @@
             rdata = alu1_wdata_i; \
         else if (mem_wflag_i && (mem_waddr_i == raddr)) \
             rdata = mem_wdata_i; \
-        else \
-            rdata = regs[raddr];
+        else begin \
+            case (raddr[5:4]) \
+                2'd0: rdata = regs_b0[raddr[3:0]]; \
+                2'd1: rdata = regs_b1[raddr[3:0]]; \
+                2'd2: rdata = regs_b2[raddr[3:0]]; \
+                2'd3: rdata = regs_b3[raddr[3:0]]; \
+            endcase \
+        end
 `endif
 
 

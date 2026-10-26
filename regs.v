@@ -110,7 +110,14 @@ module regs(
 
 );
 
-reg [31:0] regs[0:63];    // 物理寄存器
+// 物理寄存器堆：拆成 4 个 16 深度的 bank
+//   addr[5:4] 做 bank 片选，addr[3:0] 做 bank 内索引
+//   读：4 个 bank 并行读，再用 addr[5:4] 做 4 选 1（最后一级只占 1 级 LUT6）
+reg [31:0] regs_b0[0:15];   // 物理寄存器 0 -15
+reg [31:0] regs_b1[0:15];   // 物理寄存器 16-31
+reg [31:0] regs_b2[0:15];   // 物理寄存器 32-47
+reg [31:0] regs_b3[0:15];   // 物理寄存器 48-63
+
 reg [63:0] ready;         // 寄存器就绪标志，位0-63分别对应物理寄存器0-63
 integer i;
 assign ready_flag_o = ready;
@@ -119,9 +126,7 @@ assign ready_flag_o = ready;
 always @(posedge clk) begin
     if(!rst) begin
         ready <= {32'b0, 32'hFFFF_FFFF};
-        for (i = 0; i < 1; i = i + 1) begin     // 用for循环初始化
-            regs[i] <= 32'b0;
-        end
+        regs_b0[0] <= 32'b0;                    // 只初始化 x0，其余寄存器上电不初始化
     end
     else begin       // 无法对x0寄存器写入
         // 写寄存器，将ready置1
@@ -140,23 +145,84 @@ always @(posedge clk) begin
         if (alloc_flag_inst1_i && alloc_paddr_inst1_i != 0)
             ready[alloc_paddr_inst1_i] <= 1'b0;
 
-        // 使用 i 从 1 开始，天然保护了 x0，x0 自动被综合为常数 0
-        for(i = 1; i < 64; i = i + 1) begin
+        // 每个 bank 用自己的 for 循环扫描 16 个表项（片选由循环范围决定）
+        // ---- Bank0：物理寄存器 0-15，i 从 1 开始，天然跳过 x0 ----
+        for (i = 1; i < 16; i = i + 1) begin
             if (alu0_wflag_i && (alu0_waddr_i == i[5:0])) // ALU0
-                regs[i] <= alu0_wdata_i;
+                regs_b0[i[3:0]] <= alu0_wdata_i;
             else if (alu1_wflag_i && (alu1_waddr_i == i[5:0])) // ALU1
-                regs[i] <= alu1_wdata_i;
+                regs_b0[i[3:0]] <= alu1_wdata_i;
             else if (branch_wflag_i && (branch_waddr_i == i[5:0])) // Branch
-                regs[i] <= branch_wdata_i;
+                regs_b0[i[3:0]] <= branch_wdata_i;
             else if (mem_wflag_i && (mem_waddr_i == i[5:0])) // Mem
-                regs[i] <= mem_wdata_i;
+                regs_b0[i[3:0]] <= mem_wdata_i;
             else if (csr_wflag_i && (csr_waddr_i == i[5:0])) // CSR
-                regs[i] <= csr_wdata_i;
+                regs_b0[i[3:0]] <= csr_wdata_i;
             `ifdef use_m_extension
             else if (mul_wflag_i && (mul_waddr_i == i[5:0])) // Mul
-                regs[i] <= mul_wdata_i;
+                regs_b0[i[3:0]] <= mul_wdata_i;
             else if (div_wflag_i && (div_waddr_i == i[5:0])) // Div
-                regs[i] <= div_wdata_i;
+                regs_b0[i[3:0]] <= div_wdata_i;
+            `endif
+        end
+
+        // ---- Bank1：物理寄存器 16-31 ----
+        for (i = 16; i < 32; i = i + 1) begin
+            if (alu0_wflag_i && (alu0_waddr_i == i[5:0])) // ALU0
+                regs_b1[i[3:0]] <= alu0_wdata_i;
+            else if (alu1_wflag_i && (alu1_waddr_i == i[5:0])) // ALU1
+                regs_b1[i[3:0]] <= alu1_wdata_i;
+            else if (branch_wflag_i && (branch_waddr_i == i[5:0])) // Branch
+                regs_b1[i[3:0]] <= branch_wdata_i;
+            else if (mem_wflag_i && (mem_waddr_i == i[5:0])) // Mem
+                regs_b1[i[3:0]] <= mem_wdata_i;
+            else if (csr_wflag_i && (csr_waddr_i == i[5:0])) // CSR
+                regs_b1[i[3:0]] <= csr_wdata_i;
+            `ifdef use_m_extension
+            else if (mul_wflag_i && (mul_waddr_i == i[5:0])) // Mul
+                regs_b1[i[3:0]] <= mul_wdata_i;
+            else if (div_wflag_i && (div_waddr_i == i[5:0])) // Div
+                regs_b1[i[3:0]] <= div_wdata_i;
+            `endif
+        end
+
+        // ---- Bank2：物理寄存器 32-47 ----
+        for (i = 32; i < 48; i = i + 1) begin
+            if (alu0_wflag_i && (alu0_waddr_i == i[5:0])) // ALU0
+                regs_b2[i[3:0]] <= alu0_wdata_i;
+            else if (alu1_wflag_i && (alu1_waddr_i == i[5:0])) // ALU1
+                regs_b2[i[3:0]] <= alu1_wdata_i;
+            else if (branch_wflag_i && (branch_waddr_i == i[5:0])) // Branch
+                regs_b2[i[3:0]] <= branch_wdata_i;
+            else if (mem_wflag_i && (mem_waddr_i == i[5:0])) // Mem
+                regs_b2[i[3:0]] <= mem_wdata_i;
+            else if (csr_wflag_i && (csr_waddr_i == i[5:0])) // CSR
+                regs_b2[i[3:0]] <= csr_wdata_i;
+            `ifdef use_m_extension
+            else if (mul_wflag_i && (mul_waddr_i == i[5:0])) // Mul
+                regs_b2[i[3:0]] <= mul_wdata_i;
+            else if (div_wflag_i && (div_waddr_i == i[5:0])) // Div
+                regs_b2[i[3:0]] <= div_wdata_i;
+            `endif
+        end
+
+        // ---- Bank3：物理寄存器 48-63 ----
+        for (i = 48; i < 64; i = i + 1) begin
+            if (alu0_wflag_i && (alu0_waddr_i == i[5:0])) // ALU0
+                regs_b3[i[3:0]] <= alu0_wdata_i;
+            else if (alu1_wflag_i && (alu1_waddr_i == i[5:0])) // ALU1
+                regs_b3[i[3:0]] <= alu1_wdata_i;
+            else if (branch_wflag_i && (branch_waddr_i == i[5:0])) // Branch
+                regs_b3[i[3:0]] <= branch_wdata_i;
+            else if (mem_wflag_i && (mem_waddr_i == i[5:0])) // Mem
+                regs_b3[i[3:0]] <= mem_wdata_i;
+            else if (csr_wflag_i && (csr_waddr_i == i[5:0])) // CSR
+                regs_b3[i[3:0]] <= csr_wdata_i;
+            `ifdef use_m_extension
+            else if (mul_wflag_i && (mul_waddr_i == i[5:0])) // Mul
+                regs_b3[i[3:0]] <= mul_wdata_i;
+            else if (div_wflag_i && (div_waddr_i == i[5:0])) // Div
+                regs_b3[i[3:0]] <= div_wdata_i;
             `endif
         end
     end
@@ -238,27 +304,27 @@ always @(*) begin
     // div_rdata1_o = read_reg(div_raddr1_i);
     // div_rdata2_o = read_reg(div_raddr2_i);
     // `endif
-    `read_reg(alu_inst0_raddr1_i, alu_inst0_rdata1_o);
-    `read_reg(alu_inst0_raddr2_i, alu_inst0_rdata2_o);
-    `read_reg(alu_inst1_raddr1_i, alu_inst1_rdata1_o);
-    `read_reg(alu_inst1_raddr2_i, alu_inst1_rdata2_o);
-    `read_reg(branch_raddr1_i, branch_rdata1_o);
-    `read_reg(branch_raddr2_i, branch_rdata2_o);
-    `read_reg(mem_raddr1_i, mem_rdata1_o);
-    `read_reg(mem_raddr2_i, mem_rdata2_o);
+    `read_reg(alu_inst0_raddr1_i, alu_inst0_rdata1_o)
+    `read_reg(alu_inst0_raddr2_i, alu_inst0_rdata2_o)
+    `read_reg(alu_inst1_raddr1_i, alu_inst1_rdata1_o)
+    `read_reg(alu_inst1_raddr2_i, alu_inst1_rdata2_o)
+    `read_reg(branch_raddr1_i, branch_rdata1_o)
+    `read_reg(branch_raddr2_i, branch_rdata2_o)
+    `read_reg(mem_raddr1_i, mem_rdata1_o)
+    `read_reg(mem_raddr2_i, mem_rdata2_o)
     `ifdef use_m_extension
-    `read_reg(mul_raddr1_i, mul_rdata1_o);
-    `read_reg(mul_raddr2_i, mul_rdata2_o);
-    `read_reg(div_raddr1_i, div_rdata1_o);
-    `read_reg(div_raddr2_i, div_rdata2_o);
+    `read_reg(mul_raddr1_i, mul_rdata1_o)
+    `read_reg(mul_raddr2_i, mul_rdata2_o)
+    `read_reg(div_raddr1_i, div_rdata1_o)
+    `read_reg(div_raddr2_i, div_rdata2_o)
     `endif
-    // CSR
-    if (csr_raddr_i == 6'b0) begin
-        csr_rdata_o = 32'b0;
-    end
-    else begin
-        csr_rdata_o = regs[csr_raddr_i];    // CSR执行时前面指令已全部提交写回，不需要旁路
-    end
+    // CSR：4 路并行读 + 4 选 1（CSR执行时前面指令已全部提交写回，不需要旁路）
+    case (csr_raddr_i[5:4])
+        2'd0: csr_rdata_o = regs_b0[csr_raddr_i[3:0]];
+        2'd1: csr_rdata_o = regs_b1[csr_raddr_i[3:0]];
+        2'd2: csr_rdata_o = regs_b2[csr_raddr_i[3:0]];
+        2'd3: csr_rdata_o = regs_b3[csr_raddr_i[3:0]];
+    endcase
 end
 
 
