@@ -153,19 +153,8 @@
 // B_type_ex_function
 `define BRANCH_EX_LOGIC(condition) \
     branch_taken = condition; \
-    if(condition && br_bpu_pre_addr_i == br_aux_addr_i) begin \
-        jump_flag_o = 1'b0; \
-        jump_addr_o = 32'h0; \
-    end \
-    else if(br_bpu_pre_flag_i && !condition) begin \
-        jump_flag_o = 1'b1; \
-        jump_addr_o = {16'h8000, br_inst_addr_i} + 32'h4; \
-    end \
-    else begin \
-        jump_flag_o = condition; \
-        jump_addr_o = br_aux_addr_i; \
-    end \
-    btb_update_en = (condition && br_bpu_pre_addr_i != br_aux_addr_i);
+    jump_flag_o = condition ? ~br_bpu_pre_match_i : br_bpu_pre_flag_i; \
+    btb_update_en = (condition && !br_bpu_pre_match_i);
 
 // read_reg function
 `ifdef use_m_extension
@@ -188,13 +177,11 @@
         end
 `else
     `define read_reg(raddr, rdata) \
-        if (raddr == 6'b0) \
-            rdata = 32'b0; \
-        else if (alu0_wflag_i && (alu0_waddr_i == raddr)) \
+        if (alu0_wflag_i && (alu0_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = alu0_wdata_i; \
-        else if (alu1_wflag_i && (alu1_waddr_i == raddr)) \
+        else if (alu1_wflag_i && (alu1_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = alu1_wdata_i; \
-        else if (mem_wflag_i && (mem_waddr_i == raddr)) \
+        else if (mem_wflag_i && (mem_waddr_i == raddr) && (raddr != 6'b0)) \
             rdata = mem_wdata_i; \
         else begin \
             case (raddr[5:4]) \

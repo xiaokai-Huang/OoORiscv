@@ -24,6 +24,8 @@ module br_ex (
     input [5:0] br_waddr_i,             // RF 阶段写寄存器地址(同时传到issue阶段和ex阶段)
     input [31:0] br_imm_i,              // branch立即数
     input [31:0] br_aux_addr_i,         // branch辅助地址
+    input br_bpu_pre_match_i,           // 预测地址与分支目标地址一致(RF阶段比较结果)
+    input [31:0] br_pc_plus4_i,         // 分支指令的PC+4(RF阶段算好)
 
     // from br_flush
     input jump_flag_i,                  // 跳转标志
@@ -59,7 +61,7 @@ module br_ex (
     output [5:0] commit_rob_id_o        // 提交ROB id
 );
 // 冲刷逻辑
-wire kill_mask = jump_flag_i && (br_mask_i != 8'b0);
+wire kill_mask = jump_flag_i;
 assign br_inst_valid_o = br_inst_valid_i && !kill_mask; // 如果指令的掩码位被kill_mask覆盖，则无效
 
 assign kill_mask_id_o = br_snap_id_i;
@@ -75,6 +77,20 @@ assign br_mul_div_wr_ptr_o = br_mul_div_wr_ptr_i;
 assign ex_pc = br_inst_addr_i;
 assign is_branch = (br_type_i == `TYPE_BR);
 assign commit_rob_id_o = br_rob_id_i;
+// 分支条件比较：6种条件共用一个33位减法器
+//   sub[32]  : 借位，无符号 a < b
+//   sub[31:0]: a - b
+wire [32:0] sub     = {1'b0, br_rs1_data_i} - {1'b0, br_rs2_data_i};
+wire        br_eq   = (sub[31:0] == 32'b0);                                              // a == b
+wire        br_ltu  = sub[32];                                                           // a < u b
+wire        br_lts  = (br_rs1_data_i[31] ^ br_rs2_data_i[31]) ? br_rs1_data_i[31] : sub[31]; // a < s b
+// subtype: 0=EQ 1=NE 2=LT 3=GE 4=LTU 5=GEU，bit0 恰好是取反位
+wire        br_cond = (br_subtype_i[2] ? br_ltu : (br_subtype_i[1] ? br_lts : br_eq)) ^ br_subtype_i[0];
+
+wire is_jalr = (br_type_i == `TYPE_JAL) && (br_subtype_i == `JUMP_JALR);
+wire [31:0] jalr_addr = br_rs1_data_i + br_imm_i;
+wire [31:0] jal_addr  = is_jalr ? jalr_addr : br_aux_addr_i;
+
 // 执行
 always @(*) begin
     // 默认值
@@ -84,65 +100,32 @@ always @(*) begin
     branch_taken = 1'b0;
     btb_update_en = 1'b0;
 
+    // 跳转地址
+    jump_addr_o = (br_type_i == `TYPE_BR) ? (br_cond ? br_aux_addr_i : br_pc_plus4_i)
+                                          : jal_addr;
+
     if (br_inst_valid_o) begin
         case (br_type_i)
             `TYPE_JAL: begin
                 if (br_subtype_i == `JUMP_JALR) begin // JALR
-                    jump_flag_o = (br_rs1_data_i + br_imm_i != br_bpu_pre_addr_i);
-                    jump_addr_o = br_rs1_data_i + br_imm_i;
-                    btb_update_en = 1'b0;
+                    jump_flag_o = (jalr_addr != br_bpu_pre_addr_i);
                 end
                 else begin // JAL
                     jump_flag_o = 1'b0; // id已经冲刷
-                    jump_addr_o = br_aux_addr_i;
                     btb_update_en = 1'b1;
                 end
             end
             `TYPE_BR: begin
                 lhp_update_en = 1'b1;
-                case (br_subtype_i)
-                    `BR_EQ: begin
-                        `BRANCH_EX_LOGIC((br_rs1_data_i == br_rs2_data_i))
-                    end
-                    `BR_NE: begin
-                        `BRANCH_EX_LOGIC((br_rs1_data_i != br_rs2_data_i))
-                    end
-                    `BR_LT: begin
-                        `BRANCH_EX_LOGIC(($signed(br_rs1_data_i) < $signed(br_rs2_data_i)))
-                    end
-                    `BR_GE: begin
-                        `BRANCH_EX_LOGIC(($signed(br_rs1_data_i) >= $signed(br_rs2_data_i)))
-                    end
-                    `BR_LTU: begin
-                        `BRANCH_EX_LOGIC((br_rs1_data_i < br_rs2_data_i))
-                    end
-                    `BR_GEU: begin
-                        `BRANCH_EX_LOGIC((br_rs1_data_i >= br_rs2_data_i))
-                    end
-                    default: begin
-                        jump_flag_o = 1'b0;
-                        jump_addr_o = 32'h0;
-                        lhp_update_en = 1'b0;
-                        branch_taken = 1'b0;
-                        btb_update_en = 1'b0;
-                    end
-                endcase
+                `BRANCH_EX_LOGIC(br_cond)
             end
             default: begin
                 jump_flag_o = 1'b0;
-                jump_addr_o = 32'h0;
                 lhp_update_en = 1'b0;
                 branch_taken = 1'b0;
                 btb_update_en = 1'b0;
             end
         endcase
-    end
-    else begin
-        jump_flag_o = 1'b0;
-        jump_addr_o = 32'h0;
-        lhp_update_en = 1'b0;
-        branch_taken = 1'b0;
-        btb_update_en = 1'b0;
     end
 end
 

@@ -8,8 +8,8 @@ module pc_reg(
     input rst,
 
     // from ex
-    input jump_flag_i,              // 跳转标志
-    input [31:0] jump_addr_i,       // 跳转地址
+    input redirect_i,               // 执行阶段重定向标志
+    input [31:0] redirect_addr_i,   // 执行阶段重定向地址
     
     // from icache
     input hold_flag_i,              // 流水线暂停标志
@@ -45,8 +45,8 @@ always @(posedge clk) begin
     else if(int_flag_i) begin      // 中断优先级最高
         pc_o <= int_addr_i;
     end
-    else if(jump_flag_i) begin     // 执行确认阶段冲刷
-        pc_o <= jump_addr_i;
+    else if(redirect_i) begin      // 执行阶段误预测重定向
+        pc_o <= redirect_addr_i;
     end
     else if(stall_flag_i) begin    // RS/ROB满暂停，保持原值
         pc_o <= pc_o;

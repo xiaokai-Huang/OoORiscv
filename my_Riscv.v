@@ -272,6 +272,7 @@ wire [31:0] br_jump_addr_o;          // 跳转地址(同时传到bpu_update_buff
 wire br_btb_update_en;               // 执行阶段更新BTB使能
 wire [15:0] br_ex_pc;                // 执行阶段的pc
 wire [31:0] br_ex_jump_addr_o;       // 跳转地址
+wire br_ex_jump_flag_o;              // 执行阶段重定向标志
 wire br_is_branch;                   // 是否为分支指令
 wire br_lhp_update_en;               // 更新使能
 wire br_branch_taken;                // 实际跳转结果(1为跳转)
@@ -477,8 +478,8 @@ IFU u_IFU(
     .clk(clk),
     .rst(rst),
     // pc_reg
-    .jump_flag_i(br_jump_flag_o),
-    .jump_addr_i(br_jump_addr_o),
+    .redirect_i(br_ex_jump_flag_o),
+    .redirect_addr_i(br_ex_jump_addr_o),
     .int_flag_i(clint_int_flag_o),
     .int_addr_i(clint_int_addr_o),
     .stall_flag_i(rn_stall_o),           // RS/ROB满，暂停取指
@@ -929,6 +930,7 @@ Branch u_Branch(
     .btb_update_en(br_btb_update_en),                     // 执行阶段更新BTB使能
     .ex_pc(br_ex_pc),                          // 执行阶段的pc
     .ex_jump_addr_o(br_ex_jump_addr_o),             // 跳转地址
+    .ex_jump_flag_o(br_ex_jump_flag_o),             // 执行阶段重定向标志
     .is_branch(br_is_branch),                             // 是否为分支指令
     .lhp_update_en(br_lhp_update_en),                     // 更新使能
     .branch_taken(br_branch_taken),                      // 实际跳转结果(1为跳转)

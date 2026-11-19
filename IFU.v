@@ -8,8 +8,8 @@ module IFU(
     input rst,
 
     // pc_reg
-    input jump_flag_i,
-    input [31:0] jump_addr_i,
+    input redirect_i,             // 执行阶段重定向标志(组合，不打卡，用于提前重定向PC)
+    input [31:0] redirect_addr_i, // 执行阶段重定向地址
     input int_flag_i,
     input [31:0] int_addr_i,
     input stall_flag_i,           // RS/ROB满，暂停前端
@@ -90,8 +90,8 @@ pc_reg u_pc_reg(
     .clk                (clk),
     .rst                (rst),
     // from ex
-    .jump_flag_i       (jump_flag_i),
-    .jump_addr_i       (jump_addr_i),
+    .redirect_i        (redirect_i),
+    .redirect_addr_i   (redirect_addr_i),
     .hold_flag_i       (icache_miss_hold),
     // from clint
     .int_flag_i        (int_flag_i),
@@ -169,7 +169,7 @@ if_stage1_stage2 u_if_stage1_stage2(
     // from ctrl
     .int_flag_i         (int_flag_i),         // 中断
     .hold_flag_i        (icache_miss_hold),   // icache miss暂停
-    .jump_flag_i        (jump_flag_i),        // 执行确认阶段冲刷
+    .redirect_i         (redirect_i),         // 执行阶段重定向冲刷(当拍)
     .stall_flag_i       (stall_flag_i),       // RS/ROB满暂停
     .jal_flush_i        (jal_flush_i),        // jal指令冲刷
     .ras_pre_flag_i     (if_stage2_ras_pre_flag_o),     // RAS分支预测
@@ -234,13 +234,6 @@ if_id u_if_id(
     .bpu_pre_flag_port1_i(if_stage2_bpu_pre_flag_port1_o),
     .bpu_pre_addr_port0_i(if_stage2_bpu_pre_addr_port0_o),
     .bpu_pre_addr_port1_i(if_stage2_bpu_pre_addr_port1_o),
-    // from id
-    .jal_flush_i(jal_flush_i),                 // jal指令冲刷
-    // from Ctrl
-    .jump_flag_i(jump_flag_i),                 // 执行确认阶段跳转标志
-    .stall_flag_i(stall_flag_i),                // RS/ROB满暂停
-    // from clint
-    .int_flag_i(int_flag_i),
     // to id
     .ras_snap_ptr_o(if_id_ras_snap_ptr_o),
     .inst_valid_port0_o(if_id_inst_valid_port0_o),     // 指令有效标志

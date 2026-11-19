@@ -27,16 +27,6 @@ module if_id(
     input [31:0] bpu_pre_addr_port0_i,
     input [31:0] bpu_pre_addr_port1_i,
 
-    // from id
-    input jal_flush_i,                 // jal指令冲刷
-
-    // from Ctrl
-    input jump_flag_i,                 // 执行确认阶段跳转标志
-    input stall_flag_i,                // RS/ROB满暂停
-
-    // from clint
-    input int_flag_i,
-
     // to id
     output reg [2:0] ras_snap_ptr_o,
 

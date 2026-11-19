@@ -57,6 +57,7 @@ module Branch (
 
     // to PC
     output [31:0] jump_addr_o,          // 跳转地址
+    output ex_jump_flag_o,              // 执行阶段重定向标志
 
     // to bpu_update_buffer
     output btb_update_en,                     // 执行阶段更新BTB使能
@@ -101,6 +102,8 @@ wire [31:0] rf_br_rs1_data_o;         // rs1数据
 wire [31:0] rf_br_rs2_data_o;         // rs2数据
 wire [31:0] rf_br_imm_o;              // branch立即数
 wire [31:0] rf_br_aux_addr_o;         // branch辅助地址
+wire rf_br_bpu_pre_match_o;           // 预测地址与分支目标地址一致
+wire [31:0] rf_br_pc_plus4_o;         // 分支指令的PC+4
 
 // br_rf_ex
 wire rf_ex_br_inst_valid_o;              // branch指令有效标志
@@ -123,12 +126,13 @@ wire [31:0] rf_ex_br_rs2_data_o;         // rs2数据
 wire [5:0] rf_ex_br_waddr_o;             // RF 阶段写寄存器地址(同时传到issue阶段和ex阶段)
 wire [31:0] rf_ex_br_imm_o;              // branch立即数
 wire [31:0] rf_ex_br_aux_addr_o;         // branch辅助地址
+wire rf_ex_br_bpu_pre_match_o;           // 预测地址与分支目标地址一致
+wire [31:0] rf_ex_br_pc_plus4_o;         // 分支指令的PC+4
 
 // br_ex
 wire ex_br_inst_valid_o;              // branch指令有效标志
 wire ex_need_snap_o;                  // 占用快照标志
 wire [5:0] ex_commit_rob_id_o;        // 提交ROB id
-wire ex_jump_flag_o;                  // 跳转标志
 wire [2:0] ex_kill_mask_id_o;         // 分支掩码id
 wire [2:0] ex_ras_snap_ptr_o;         // RAS快照指针
 wire [2:0] ex_br_mem_wr_ptr_o;        // branch mem队列写操作快照指针
@@ -200,7 +204,9 @@ br_rf u_br_rf(
     .br_rs1_data_o(rf_br_rs1_data_o),         // rs1数据
     .br_rs2_data_o(rf_br_rs2_data_o),         // rs2数据
     .br_imm_o(rf_br_imm_o),              // branch立即数
-    .br_aux_addr_o(rf_br_aux_addr_o)          // branch辅助地址
+    .br_aux_addr_o(rf_br_aux_addr_o),          // branch辅助地址
+    .br_bpu_pre_match_o(rf_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
+    .br_pc_plus4_o(rf_br_pc_plus4_o)            // 分支指令的PC+4
 );
 
 // br_rf_ex
@@ -228,6 +234,8 @@ br_rf_ex u_br_rf_ex(
     .br_waddr_i(rf_waddr_o),             // RF 阶段写寄存器地址(同时传到issue阶段和ex阶段)
     .br_imm_i(rf_br_imm_o),              // branch立即数
     .br_aux_addr_i(rf_br_aux_addr_o),         // branch辅助地址
+    .br_bpu_pre_match_i(rf_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
+    .br_pc_plus4_i(rf_br_pc_plus4_o),          // 分支指令的PC+4
     // from clint
     .int_flag_i(int_flag_i),                   // 中断标志
     // to ex
@@ -250,7 +258,9 @@ br_rf_ex u_br_rf_ex(
     .br_rs2_data_o(rf_ex_br_rs2_data_o),         // rs2数据
     .br_waddr_o(rf_ex_br_waddr_o),             // RF 阶段写寄存器地址(同时传到issue阶段和ex阶段)
     .br_imm_o(rf_ex_br_imm_o),              // branch立即数
-    .br_aux_addr_o(rf_ex_br_aux_addr_o)          // branch辅助地址
+    .br_aux_addr_o(rf_ex_br_aux_addr_o),        // branch辅助地址
+    .br_bpu_pre_match_o(rf_ex_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
+    .br_pc_plus4_o(rf_ex_br_pc_plus4_o)            // 分支指令的PC+4
 );
 
 // br_ex
@@ -276,6 +286,8 @@ br_ex u_br_ex(
     .br_waddr_i(rf_ex_br_waddr_o),             // RF 阶段写寄存器地址(同时传到issue阶段和ex阶段)
     .br_imm_i(rf_ex_br_imm_o),              // branch立即数
     .br_aux_addr_i(rf_ex_br_aux_addr_o),         // branch辅助地址
+    .br_bpu_pre_match_i(rf_ex_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
+    .br_pc_plus4_i(rf_ex_br_pc_plus4_o),           // 分支指令的PC+4
     // from br_flush
     .jump_flag_i(jump_flag_o),                  // 跳转标志
     .kill_mask_id_i(kill_mask_id_o),         // 分支掩码id

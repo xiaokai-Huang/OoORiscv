@@ -99,16 +99,6 @@ module SRT_div (
     always @(posedge clk) begin
         if (!rst_n) begin
             state   <= IDLE;
-            dvd_reg <= 0; 
-            dvs_reg <= 0;
-            dvs_ext <= 0;
-            dvs_0_5 <= 0;
-            dvs_1_5 <= 0;
-            // sgn_reg <= 0;
-            rem     <= 0; 
-            q_pos   <= 0; 
-            q_neg   <= 0; 
-            cnt     <= 0;
         end 
         else begin
             state <= state_n;

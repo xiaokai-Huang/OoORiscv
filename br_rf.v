@@ -67,11 +67,13 @@ module br_rf (
     output [31:0] br_rs1_data_o,         // rs1数据
     output [31:0] br_rs2_data_o,         // rs2数据
     output [31:0] br_imm_o,              // branch立即数
-    output [31:0] br_aux_addr_o          // branch辅助地址
+    output [31:0] br_aux_addr_o,         // branch辅助地址
+    output br_bpu_pre_match_o,           // 预测地址与分支目标地址一致
+    output [31:0] br_pc_plus4_o          // 分支指令的PC+4
 
 );
 // 冲刷逻辑
-wire kill_mask = jump_flag_i && (br_mask_i != 8'b0);
+wire kill_mask = jump_flag_i;
 assign br_inst_valid_o = br_inst_valid_i && !kill_mask; // 如果指令的掩码位被kill_mask覆盖，则无效
 // 读寄存器文件
 assign rf_raddr1_o = br_praddr1_i;
@@ -82,7 +84,10 @@ assign rf_waddr_o = br_pwaddr_i;
 // 写回寄存器
 assign reg_wflag_o = br_inst_valid_i && (br_type_i == `TYPE_JAL);
 assign reg_waddr_o = br_pwaddr_i;
-assign reg_wdata_o = {16'h8000, br_inst_addr_i} + 32'h4;
+// PC+4：与写回链接地址共用一个加法器
+wire [31:0] br_pc_plus4 = {16'h8000, br_inst_addr_i} + 32'h4;
+assign reg_wdata_o = br_pc_plus4;
+assign br_pc_plus4_o = br_pc_plus4;
 // 输出到执行阶段
 assign br_inst_addr_o = br_inst_addr_i;
 assign br_rob_id_o = br_rob_id_i;
@@ -102,6 +107,7 @@ assign br_rs1_data_o = rs1_forward_flag_i ? rs1_forward_data_i : reg_rdata1_i; /
 assign br_rs2_data_o = rs2_forward_flag_i ? rs2_forward_data_i : reg_rdata2_i;
 assign br_imm_o = br_imm_i;
 assign br_aux_addr_o = br_aux_addr_i;
+assign br_bpu_pre_match_o = (br_bpu_pre_addr_i == br_aux_addr_i);
 
 
 endmodule

@@ -16,7 +16,7 @@ module if_stage1_stage2 (
     // from ctrl
     input int_flag_i,         // 中断
     input hold_flag_i,        // icache miss暂停
-    input jump_flag_i,        // 执行确认阶段冲刷
+    input redirect_i,         // 执行阶段重定向冲刷
     input stall_flag_i,       // RS/ROB满暂停
     input jal_flush_i,        // jal指令冲刷
     input ras_pre_flag_i,     // RAS分支预测
@@ -34,7 +34,7 @@ always @(posedge clk) begin
     if (!rst) begin
         inst_valid_o <= 1'b0;
     end
-    else if (int_flag_i || jump_flag_i) begin
+    else if (int_flag_i || redirect_i) begin
         inst_valid_o <= 1'b0;
     end
     else if (stall_flag_i) begin
