@@ -13,10 +13,12 @@ module MUL_RF (
     input [5:0] pwaddr_i,             // 物理寄存器写地址
 
     // from forward_unit
-    input rs1_forward_flag_i,           // rs1转发标志
-    input [31:0] rs1_forward_data_i,    // rs1转发数据
-    input rs2_forward_flag_i,           // rs2转发标志
-    input [31:0] rs2_forward_data_i,    // rs2转发数据
+    input [1:0] rs1_fwd_sel_i,          // rs1转发选择：01=ALU0, 10=ALU1, 00=不转发
+    input [1:0] rs2_fwd_sel_i,          // rs2转发选择
+
+    // from ALU exe（转发数据直连，不经过转发模块）
+    input [31:0] alu0_exe_wdata_i,      // ALU0 执行阶段结果
+    input [31:0] alu1_exe_wdata_i,      // ALU1 执行阶段结果
 
     // from branch
     input jump_flag_i,                  // 跳转标志
@@ -46,8 +48,10 @@ assign rob_id_o = rob_id_i;
 assign subtype_o = subtype_i;
 assign praddr1_o = praddr1_i;
 assign praddr2_o = praddr2_i;
-assign rs1_data_o = rs1_forward_flag_i ? rs1_forward_data_i : reg_rdata1_i;
-assign rs2_data_o = rs2_forward_flag_i ? rs2_forward_data_i : reg_rdata2_i;
+assign rs1_data_o = (rs1_fwd_sel_i == 2'b01) ? alu0_exe_wdata_i :
+                    (rs1_fwd_sel_i == 2'b10) ? alu1_exe_wdata_i : reg_rdata1_i;
+assign rs2_data_o = (rs2_fwd_sel_i == 2'b01) ? alu0_exe_wdata_i :
+                    (rs2_fwd_sel_i == 2'b10) ? alu1_exe_wdata_i : reg_rdata2_i;
 assign pwaddr_o = pwaddr_i;
 
 
