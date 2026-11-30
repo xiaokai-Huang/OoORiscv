@@ -29,10 +29,12 @@ module Branch (
     input [31:0] br_aux_addr_i,         // branch辅助地址
 
     // from forward_unit
-    input rs1_forward_flag_i,           // rs1转发标志
-    input [31:0] rs1_forward_data_i,    // rs1转发数据
-    input rs2_forward_flag_i,           // rs2转发标志
-    input [31:0] rs2_forward_data_i,    // rs2转发数据
+    input [1:0] rs1_fwd_sel_i,          // rs1转发选择：01=ALU0, 10=ALU1, 00=不转发
+    input [1:0] rs2_fwd_sel_i,          // rs2转发选择
+
+    // from ALU exe（转发数据直连）
+    input [31:0] alu0_exe_wdata_i,      // ALU0 执行阶段结果
+    input [31:0] alu1_exe_wdata_i,      // ALU1 执行阶段结果
 
     // from regs
     input [31:0] reg_rdata1_i,          // 寄存器1读数据
@@ -104,6 +106,7 @@ wire [31:0] rf_br_imm_o;              // branch立即数
 wire [31:0] rf_br_aux_addr_o;         // branch辅助地址
 wire rf_br_bpu_pre_match_o;           // 预测地址与分支目标地址一致
 wire [31:0] rf_br_pc_plus4_o;         // 分支指令的PC+4
+wire [31:0] rf_br_pre_minus_imm_o;    // 预测地址-立即数(JALR比较用)
 
 // br_rf_ex
 wire rf_ex_br_inst_valid_o;              // branch指令有效标志
@@ -128,6 +131,7 @@ wire [31:0] rf_ex_br_imm_o;              // branch立即数
 wire [31:0] rf_ex_br_aux_addr_o;         // branch辅助地址
 wire rf_ex_br_bpu_pre_match_o;           // 预测地址与分支目标地址一致
 wire [31:0] rf_ex_br_pc_plus4_o;         // 分支指令的PC+4
+wire [31:0] rf_ex_br_pre_minus_imm_o;    // 预测地址-立即数(JALR比较用)
 
 // br_ex
 wire ex_br_inst_valid_o;              // branch指令有效标志
@@ -167,10 +171,11 @@ br_rf u_br_rf(
     .br_imm_i(br_imm_i),              // branch立即数
     .br_aux_addr_i(br_aux_addr_i),         // branch辅助地址
     // from forward_unit
-    .rs1_forward_flag_i(rs1_forward_flag_i),           // rs1转发标志
-    .rs1_forward_data_i(rs1_forward_data_i),    // rs1转发数据
-    .rs2_forward_flag_i(rs2_forward_flag_i),           // rs2转发标志
-    .rs2_forward_data_i(rs2_forward_data_i),    // rs2转发数据
+    .rs1_fwd_sel_i(rs1_fwd_sel_i),             // rs1转发选择
+    .rs2_fwd_sel_i(rs2_fwd_sel_i),             // rs2转发选择
+    // from ALU exe
+    .alu0_exe_wdata_i(alu0_exe_wdata_i),       // ALU0 执行阶段结果
+    .alu1_exe_wdata_i(alu1_exe_wdata_i),       // ALU1 执行阶段结果
     // from regs
     .reg_rdata1_i(reg_rdata1_i),          // 寄存器1读数据
     .reg_rdata2_i(reg_rdata2_i),          // 寄存器2读数据
@@ -206,7 +211,8 @@ br_rf u_br_rf(
     .br_imm_o(rf_br_imm_o),              // branch立即数
     .br_aux_addr_o(rf_br_aux_addr_o),          // branch辅助地址
     .br_bpu_pre_match_o(rf_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
-    .br_pc_plus4_o(rf_br_pc_plus4_o)            // 分支指令的PC+4
+    .br_pc_plus4_o(rf_br_pc_plus4_o),          // 分支指令的PC+4
+    .br_pre_minus_imm_o(rf_br_pre_minus_imm_o) // 预测地址-立即数(JALR比较用)
 );
 
 // br_rf_ex
@@ -235,7 +241,8 @@ br_rf_ex u_br_rf_ex(
     .br_imm_i(rf_br_imm_o),              // branch立即数
     .br_aux_addr_i(rf_br_aux_addr_o),         // branch辅助地址
     .br_bpu_pre_match_i(rf_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
-    .br_pc_plus4_i(rf_br_pc_plus4_o),          // 分支指令的PC+4
+    .br_pc_plus4_i(rf_br_pc_plus4_o),           // 分支指令的PC+4
+    .br_pre_minus_imm_i(rf_br_pre_minus_imm_o), // 预测地址-立即数(JALR比较用)
     // from clint
     .int_flag_i(int_flag_i),                   // 中断标志
     // to ex
@@ -260,7 +267,8 @@ br_rf_ex u_br_rf_ex(
     .br_imm_o(rf_ex_br_imm_o),              // branch立即数
     .br_aux_addr_o(rf_ex_br_aux_addr_o),        // branch辅助地址
     .br_bpu_pre_match_o(rf_ex_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
-    .br_pc_plus4_o(rf_ex_br_pc_plus4_o)            // 分支指令的PC+4
+    .br_pc_plus4_o(rf_ex_br_pc_plus4_o),          // 分支指令的PC+4
+    .br_pre_minus_imm_o(rf_ex_br_pre_minus_imm_o) // 预测地址-立即数(JALR比较用)
 );
 
 // br_ex
@@ -288,6 +296,7 @@ br_ex u_br_ex(
     .br_aux_addr_i(rf_ex_br_aux_addr_o),         // branch辅助地址
     .br_bpu_pre_match_i(rf_ex_br_bpu_pre_match_o), // 预测地址与分支目标地址一致
     .br_pc_plus4_i(rf_ex_br_pc_plus4_o),           // 分支指令的PC+4
+    .br_pre_minus_imm_i(rf_ex_br_pre_minus_imm_o), // 预测地址-立即数(JALR比较用)
     // from br_flush
     .jump_flag_i(jump_flag_o),                  // 跳转标志
     .kill_mask_id_i(kill_mask_id_o),         // 分支掩码id
