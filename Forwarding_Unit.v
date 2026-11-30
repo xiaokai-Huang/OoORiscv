@@ -52,17 +52,23 @@ module Forwarding_Unit (
     // to mem（rs1/rs2 只送 2 位 one-hot 选择，32 位转发数据由 ALU 直连到 LSU）
     output reg [1:0] mem_rs1_fwd_sel_o,           // mem rs1转发选择：01=ALU0, 10=ALU1, 00=不转发
     output reg [1:0] mem_rs2_fwd_sel_o,           // mem rs2转发选择：01=ALU0, 10=ALU1, 00=不转发
-    // to branch（只送 2 位 one-hot 选择，32 位数据由 br_rf 直连 ALU 结果选）
-    output reg [1:0] branch_rs1_fwd_sel_o,        // branch rs1转发选择：01=ALU0, 10=ALU1, 00=不转发
-    output reg [1:0] branch_rs2_fwd_sel_o         // branch rs2转发选择
+    // to branch
+    output reg branch_rs1_forward_flag_o,         // branch rs1转发标志
+    output reg [31:0] branch_rs1_forward_data_o,  // branch rs1转发数据
+    output reg branch_rs2_forward_flag_o,         // branch rs2转发标志
+    output reg [31:0] branch_rs2_forward_data_o   // branch rs2转发数据
     `ifdef use_m_extension
     // to mul
     ,
-    output reg [1:0] mul_rs1_fwd_sel_o,           // mul rs1转发选择
-    output reg [1:0] mul_rs2_fwd_sel_o,           // mul rs2转发选择
+    output reg mul_rs1_forward_flag_o,           // mul rs1转发标志
+    output reg [31:0] mul_rs1_forward_data_o,     // mul rs1转发数据
+    output reg mul_rs2_forward_flag_o,            // mul rs2转发标志
+    output reg [31:0] mul_rs2_forward_data_o,     // mul rs2转发数据
     // to div
-    output reg [1:0] div_rs1_fwd_sel_o,           // div rs1转发选择
-    output reg [1:0] div_rs2_fwd_sel_o            // div rs2转发选择
+    output reg div_rs1_forward_flag_o,            // div rs1转发标志
+    output reg [31:0] div_rs1_forward_data_o,     // div rs1转发数据
+    output reg div_rs2_forward_flag_o,            // div rs2转发标志
+    output reg [31:0] div_rs2_forward_data_o      // div rs2转发数据
     `endif
 );
 
@@ -143,76 +149,76 @@ always @(*) begin
 end
 // branch_rs1转发
 always @(*) begin
-    branch_rs1_fwd_sel_o = 2'b00;
     if (branch_rf_raddr1_i != 6'b0) begin
-        if (branch_rf_raddr1_i == alu0_exe_waddr_i) begin
-            branch_rs1_fwd_sel_o = 2'b01;
-        end
-        else if (branch_rf_raddr1_i == alu1_exe_waddr_i) begin
-            branch_rs1_fwd_sel_o = 2'b10;
-        end
+        branch_rs1_forward_flag_o = (branch_rf_raddr1_i == alu0_exe_waddr_i) | (branch_rf_raddr1_i == alu1_exe_waddr_i);
+        branch_rs1_forward_data_o = {32{branch_rf_raddr1_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                    {32{branch_rf_raddr1_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        branch_rs1_forward_flag_o = 1'b0;
+        branch_rs1_forward_data_o = 32'b0;
     end
 end
 // branch_rs2转发
 always @(*) begin
-    branch_rs2_fwd_sel_o = 2'b00;
     if (branch_rf_raddr2_i != 6'b0) begin
-        if (branch_rf_raddr2_i == alu0_exe_waddr_i) begin
-            branch_rs2_fwd_sel_o = 2'b01;
-        end
-        else if (branch_rf_raddr2_i == alu1_exe_waddr_i) begin
-            branch_rs2_fwd_sel_o = 2'b10;
-        end
+        branch_rs2_forward_flag_o = (branch_rf_raddr2_i == alu0_exe_waddr_i) | (branch_rf_raddr2_i == alu1_exe_waddr_i);
+        branch_rs2_forward_data_o = {32{branch_rf_raddr2_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                    {32{branch_rf_raddr2_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        branch_rs2_forward_flag_o = 1'b0;
+        branch_rs2_forward_data_o = 32'b0;
     end
 end
 
 `ifdef use_m_extension
 // mul_rs1转发
 always @(*) begin
-    mul_rs1_fwd_sel_o = 2'b00;
     if (mul_rf_raddr1_i != 6'b0) begin
-        if (mul_rf_raddr1_i == alu0_exe_waddr_i) begin
-            mul_rs1_fwd_sel_o = 2'b01;
-        end
-        else if (mul_rf_raddr1_i == alu1_exe_waddr_i) begin
-            mul_rs1_fwd_sel_o = 2'b10;
-        end
+        mul_rs1_forward_flag_o = (mul_rf_raddr1_i == alu0_exe_waddr_i) | (mul_rf_raddr1_i == alu1_exe_waddr_i);
+        mul_rs1_forward_data_o = {32{mul_rf_raddr1_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                 {32{mul_rf_raddr1_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        mul_rs1_forward_flag_o = 1'b0;
+        mul_rs1_forward_data_o = 32'b0;
     end
 end
 // mul_rs2转发
 always @(*) begin
-    mul_rs2_fwd_sel_o = 2'b00;
     if (mul_rf_raddr2_i != 6'b0) begin
-        if (mul_rf_raddr2_i == alu0_exe_waddr_i) begin
-            mul_rs2_fwd_sel_o = 2'b01;
-        end
-        else if (mul_rf_raddr2_i == alu1_exe_waddr_i) begin
-            mul_rs2_fwd_sel_o = 2'b10;
-        end
+        mul_rs2_forward_flag_o = (mul_rf_raddr2_i == alu0_exe_waddr_i) | (mul_rf_raddr2_i == alu1_exe_waddr_i);
+        mul_rs2_forward_data_o = {32{mul_rf_raddr2_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                 {32{mul_rf_raddr2_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        mul_rs2_forward_flag_o = 1'b0;
+        mul_rs2_forward_data_o = 32'b0;
     end
 end
 // div_rs1转发
 always @(*) begin
-    div_rs1_fwd_sel_o = 2'b00;
     if (div_rf_raddr1_i != 6'b0) begin
-        if (div_rf_raddr1_i == alu0_exe_waddr_i) begin
-            div_rs1_fwd_sel_o = 2'b01;
-        end
-        else if (div_rf_raddr1_i == alu1_exe_waddr_i) begin
-            div_rs1_fwd_sel_o = 2'b10;
-        end
+        div_rs1_forward_flag_o = (div_rf_raddr1_i == alu0_exe_waddr_i) | (div_rf_raddr1_i == alu1_exe_waddr_i);
+        div_rs1_forward_data_o = {32{div_rf_raddr1_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                 {32{div_rf_raddr1_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        div_rs1_forward_flag_o = 1'b0;
+        div_rs1_forward_data_o = 32'b0;
     end
 end
 // div_rs2转发
 always @(*) begin
-    div_rs2_fwd_sel_o = 2'b00;
     if (div_rf_raddr2_i != 6'b0) begin
-        if (div_rf_raddr2_i == alu0_exe_waddr_i) begin
-            div_rs2_fwd_sel_o = 2'b01;
-        end
-        else if (div_rf_raddr2_i == alu1_exe_waddr_i) begin
-            div_rs2_fwd_sel_o = 2'b10;
-        end
+        div_rs2_forward_flag_o = (div_rf_raddr2_i == alu0_exe_waddr_i) | (div_rf_raddr2_i == alu1_exe_waddr_i);
+        div_rs2_forward_data_o = {32{div_rf_raddr2_i == alu0_exe_waddr_i}} & alu0_exe_wdata_i |
+                                 {32{div_rf_raddr2_i == alu1_exe_waddr_i}} & alu1_exe_wdata_i;
+    end 
+    else begin
+        div_rs2_forward_flag_o = 1'b0;
+        div_rs2_forward_data_o = 32'b0;
     end
 end
 `endif

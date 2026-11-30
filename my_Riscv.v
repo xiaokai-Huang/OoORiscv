@@ -404,13 +404,19 @@ wire [1:0] alu1_rs1_fwd_sel_o;          // ALU_1 rs1转发选择（01=ALU0, 10=A
 wire [1:0] alu1_rs2_fwd_sel_o;          // ALU_1 rs2转发选择（01=ALU0, 10=ALU1, 00=不转发）
 wire [1:0] mem_rs1_fwd_sel_o;           // mem rs1转发选择（01=ALU0, 10=ALU1, 00=不转发）
 wire [1:0] mem_rs2_fwd_sel_o;           // mem rs2转发选择（01=ALU0, 10=ALU1, 00=不转发）
-wire [1:0] branch_rs1_fwd_sel_o;        // branch rs1转发选择
-wire [1:0] branch_rs2_fwd_sel_o;        // branch rs2转发选择
+wire branch_rs1_forward_flag_o;         // branch rs1转发标志
+wire [31:0] branch_rs1_forward_data_o;  // branch rs1转发数据
+wire branch_rs2_forward_flag_o;         // branch rs2转发标志
+wire [31:0] branch_rs2_forward_data_o;  // branch rs2转发数据
 `ifdef use_m_extension
-wire [1:0] mul_rs1_fwd_sel_o;           // mul rs1转发选择
-wire [1:0] mul_rs2_fwd_sel_o;           // mul rs2转发选择
-wire [1:0] div_rs1_fwd_sel_o;           // div rs1转发选择
-wire [1:0] div_rs2_fwd_sel_o;           // div rs2转发选择
+wire mul_rs1_forward_flag_o;           // mul rs1转发标志
+wire [31:0] mul_rs1_forward_data_o;     // mul rs1转发数据
+wire mul_rs2_forward_flag_o;            // mul rs2转发标志
+wire [31:0] mul_rs2_forward_data_o;     // mul rs2转发数据
+wire div_rs1_forward_flag_o;            // div rs1转发标志
+wire [31:0] div_rs1_forward_data_o;     // div rs1转发数据
+wire div_rs2_forward_flag_o;            // div rs2转发标志
+wire [31:0] div_rs2_forward_data_o;     // div rs2转发数据
 `endif
 
 // csr_reg模块输出信号
@@ -898,11 +904,10 @@ Branch u_Branch(
     .br_imm_i(iss_br_imm_o),              // branch立即数
     .br_aux_addr_i(iss_br_aux_addr_o),         // branch辅助地址
     // from forward_unit
-    .rs1_fwd_sel_i(branch_rs1_fwd_sel_o),                     // rs1转发选择
-    .rs2_fwd_sel_i(branch_rs2_fwd_sel_o),                     // rs2转发选择
-    // from ALU exe（转发数据直连）
-    .alu0_exe_wdata_i(alu0_exe_wdata_o),                      // ALU0 执行阶段结果
-    .alu1_exe_wdata_i(alu1_exe_wdata_o),                      // ALU1 执行阶段结果
+    .rs1_forward_flag_i(branch_rs1_forward_flag_o),           // rs1转发标志
+    .rs1_forward_data_i(branch_rs1_forward_data_o),    // rs1转发数据
+    .rs2_forward_flag_i(branch_rs2_forward_flag_o),           // rs2转发标志
+    .rs2_forward_data_i(branch_rs2_forward_data_o),    // rs2转发数据
     // from regs
     .reg_rdata1_i(regs_branch_rdata1_o),          // 寄存器1读数据
     .reg_rdata2_i(regs_branch_rdata2_o),          // 寄存器2读数据
@@ -1053,11 +1058,10 @@ MUL u_MUL(
     .praddr2_i(iss_mul_praddr2_o),            // 物理寄存器2读地址
     .pwaddr_i(iss_mul_pwaddr_o),             // 物理寄存器写地址
     // from forward_unit
-    .rs1_fwd_sel_i(mul_rs1_fwd_sel_o),                        // rs1转发选择
-    .rs2_fwd_sel_i(mul_rs2_fwd_sel_o),                        // rs2转发选择
-    // from ALU exe（转发数据直连）
-    .alu0_exe_wdata_i(alu0_exe_wdata_o),                      // ALU0 执行阶段结果
-    .alu1_exe_wdata_i(alu1_exe_wdata_o),                      // ALU1 执行阶段结果
+    .rs1_forward_flag_i(mul_rs1_forward_flag_o),           // rs1转发标志
+    .rs1_forward_data_i(mul_rs1_forward_data_o),    // rs1转发数据
+    .rs2_forward_flag_i(mul_rs2_forward_flag_o),           // rs2转发标志
+    .rs2_forward_data_i(mul_rs2_forward_data_o),    // rs2转发数据
     // from clint
     .int_flag_i(clint_int_flag_o),                   // 中断标志
     // from branch
@@ -1092,11 +1096,10 @@ DIV u_DIV(
     .praddr2_i(iss_div_praddr2_o),            // 物理寄存器2读地址
     .pwaddr_i(iss_div_pwaddr_o),             // 物理寄存器写地址
     // from forward_unit
-    .rs1_fwd_sel_i(div_rs1_fwd_sel_o),                        // rs1转发选择
-    .rs2_fwd_sel_i(div_rs2_fwd_sel_o),                        // rs2转发选择
-    // from ALU exe（转发数据直连）
-    .alu0_exe_wdata_i(alu0_exe_wdata_o),                      // ALU0 执行阶段结果
-    .alu1_exe_wdata_i(alu1_exe_wdata_o),                      // ALU1 执行阶段结果
+    .rs1_forward_flag_i(div_rs1_forward_flag_o),           // rs1转发标志
+    .rs1_forward_data_i(div_rs1_forward_data_o),    // rs1转发数据
+    .rs2_forward_flag_i(div_rs2_forward_flag_o),           // rs2转发标志
+    .rs2_forward_data_i(div_rs2_forward_data_o),    // rs2转发数据
     // from clint
     .int_flag_i(clint_int_flag_o),                   // 中断标志
     // from branch
@@ -1174,15 +1177,21 @@ Forwarding_Unit u_Forwarding_Unit(
     .mem_rs1_fwd_sel_o(mem_rs1_fwd_sel_o),            // mem rs1转发选择
     .mem_rs2_fwd_sel_o(mem_rs2_fwd_sel_o),            // mem rs2转发选择
     // to branch
-    .branch_rs1_fwd_sel_o(branch_rs1_fwd_sel_o),                     // branch rs1转发选择
-    .branch_rs2_fwd_sel_o(branch_rs2_fwd_sel_o)                      // branch rs2转发选择
+    .branch_rs1_forward_flag_o(branch_rs1_forward_flag_o),         // branch rs1转发标志
+    .branch_rs1_forward_data_o(branch_rs1_forward_data_o),  // branch rs1转发数据
+    .branch_rs2_forward_flag_o(branch_rs2_forward_flag_o),         // branch rs2转发标志
+    .branch_rs2_forward_data_o(branch_rs2_forward_data_o)   // branch rs2转发数据
 `ifdef use_m_extension
     // to mul
-    ,.mul_rs1_fwd_sel_o(mul_rs1_fwd_sel_o),                          // mul rs1转发选择
-    .mul_rs2_fwd_sel_o(mul_rs2_fwd_sel_o),                           // mul rs2转发选择
+    ,.mul_rs1_forward_flag_o(mul_rs1_forward_flag_o),           // mul rs1转发标志
+    .mul_rs1_forward_data_o(mul_rs1_forward_data_o),     // mul rs1转发数据
+    .mul_rs2_forward_flag_o(mul_rs2_forward_flag_o),            // mul rs2转发标志
+    .mul_rs2_forward_data_o(mul_rs2_forward_data_o),     // mul rs2转发数据
     // to div
-    .div_rs1_fwd_sel_o(div_rs1_fwd_sel_o),                           // div rs1转发选择
-    .div_rs2_fwd_sel_o(div_rs2_fwd_sel_o)                            // div rs2转发选择
+    .div_rs1_forward_flag_o(div_rs1_forward_flag_o),            // div rs1转发标志
+    .div_rs1_forward_data_o(div_rs1_forward_data_o),     // div rs1转发数据
+    .div_rs2_forward_flag_o(div_rs2_forward_flag_o),            // div rs2转发标志
+    .div_rs2_forward_data_o(div_rs2_forward_data_o)      // div rs2转发数据
 `endif
 );
 

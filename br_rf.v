@@ -26,12 +26,10 @@ module br_rf (
     input [31:0] br_aux_addr_i,         // branch辅助地址
 
     // from forward_unit
-    input [1:0] rs1_fwd_sel_i,          // rs1转发选择：01=ALU0, 10=ALU1, 00=不转发
-    input [1:0] rs2_fwd_sel_i,          // rs2转发选择
-
-    // from ALU exe（转发数据直连，不经过转发模块）
-    input [31:0] alu0_exe_wdata_i,      // ALU0 执行阶段结果
-    input [31:0] alu1_exe_wdata_i,      // ALU1 执行阶段结果
+    input rs1_forward_flag_i,           // rs1转发标志
+    input [31:0] rs1_forward_data_i,    // rs1转发数据
+    input rs2_forward_flag_i,           // rs2转发标志
+    input [31:0] rs2_forward_data_i,    // rs2转发数据
 
     // from regs
     input [31:0] reg_rdata1_i,          // 寄存器1读数据
@@ -71,8 +69,7 @@ module br_rf (
     output [31:0] br_imm_o,              // branch立即数
     output [31:0] br_aux_addr_o,         // branch辅助地址
     output br_bpu_pre_match_o,           // 预测地址与分支目标地址一致
-    output [31:0] br_pc_plus4_o,         // 分支指令的PC+4
-    output [31:0] br_pre_minus_imm_o     // 预测地址-立即数(JALR比较用)
+    output [31:0] br_pc_plus4_o          // 分支指令的PC+4
 
 );
 // 冲刷逻辑
@@ -106,15 +103,11 @@ assign br_mul_div_wr_ptr_o = br_mul_div_wr_ptr_i;
 assign br_snap_id_o = br_snap_id_i;
 assign br_type_o = br_type_i;
 assign br_subtype_o = br_subtype_i;
-assign br_rs1_data_o = (rs1_fwd_sel_i == 2'b01) ? alu0_exe_wdata_i :
-                       (rs1_fwd_sel_i == 2'b10) ? alu1_exe_wdata_i : reg_rdata1_i; // 转发优先于寄存器文件
-assign br_rs2_data_o = (rs2_fwd_sel_i == 2'b01) ? alu0_exe_wdata_i :
-                       (rs2_fwd_sel_i == 2'b10) ? alu1_exe_wdata_i : reg_rdata2_i;
+assign br_rs1_data_o = rs1_forward_flag_i ? rs1_forward_data_i : reg_rdata1_i; // 转发优先级高于寄存器文件
+assign br_rs2_data_o = rs2_forward_flag_i ? rs2_forward_data_i : reg_rdata2_i;
 assign br_imm_o = br_imm_i;
 assign br_aux_addr_o = br_aux_addr_i;
 assign br_bpu_pre_match_o = (br_bpu_pre_addr_i == br_aux_addr_i);
-// 预测地址-立即数：与寄存器堆无关，提前在RF算好，EX里只需与rs1异或
-assign br_pre_minus_imm_o = br_bpu_pre_addr_i - br_imm_i;
 
 
 endmodule

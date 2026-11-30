@@ -26,7 +26,6 @@ module br_ex (
     input [31:0] br_aux_addr_i,         // branch辅助地址
     input br_bpu_pre_match_i,           // 预测地址与分支目标地址一致(RF阶段比较结果)
     input [31:0] br_pc_plus4_i,         // 分支指令的PC+4(RF阶段算好)
-    input [31:0] br_pre_minus_imm_i,    // 预测地址-立即数(RF阶段算好)
 
     // from br_flush
     input jump_flag_i,                  // 跳转标志
@@ -109,7 +108,7 @@ always @(*) begin
         case (br_type_i)
             `TYPE_JAL: begin
                 if (br_subtype_i == `JUMP_JALR) begin // JALR
-                    jump_flag_o = |(br_rs1_data_i ^ br_pre_minus_imm_i);
+                    jump_flag_o = (jalr_addr != br_bpu_pre_addr_i);
                 end
                 else begin // JAL
                     jump_flag_o = 1'b0; // id已经冲刷

@@ -1582,11 +1582,15 @@ assign stall_o = rob_stall_i || alu_stall || branch_stall || mem_stall
 
 // ALU发射队列
 reg alu_inst_valid[0:7];       // 指令有效标志
+reg [5:0] alu_rob_id[0:7];     // ROB id
 reg [7:0] alu_mask[0:7];       // 分支掩码
-
-// 载荷：{rob_id, op2_src, op1_src, subtype, pwaddr, praddr2, praddr1, imm} = 64 bit
-(* ram_style = "distributed" *) reg [63:0] alu_pay_e[0:3];   // 槽 0/2/4/6
-(* ram_style = "distributed" *) reg [63:0] alu_pay_o[0:3];   // 槽 1/3/5/7
+reg [3:0] alu_subtype[0:7];    // 指令子类型
+reg [1:0] alu_op1_src[0:7];    // 操作数1来源选择
+reg [1:0] alu_op2_src[0:7];    // 操作数2来源选择
+reg [5:0] alu_praddr1[0:7];    // 物理寄存器1读地址
+reg [5:0] alu_praddr2[0:7];    // 物理寄存器2读地址
+reg [5:0] alu_pwaddr[0:7];     // 物理寄存器写地址
+reg [31:0] alu_imm[0:7];       // 立即数
 // 指针管理 (Ring Buffer)
 reg [2:0] alu_wr_ptr;      // 写指针 (Dispatch 阶段入队)
 reg [2:0] alu_rd_ptr;      // 读指针 (Issue 阶段出队)
@@ -1604,49 +1608,22 @@ integer i;
 reg alu_issue_flag_inst0, alu_issue_flag_inst1;
 wire [2:0] alu_slot0 = alu_rd_ptr;                     // 队头
 wire [2:0] alu_slot1 = (alu_rd_ptr + 3'd1) & 3'b111;   // 队头第二条
-
-// 队头两条的载荷读出（两个读口分别落在不同bank）
-wire [1:0] alu_e_raddr = alu_rd_ptr[0] ? alu_slot1[2:1] : alu_rd_ptr[2:1];
-wire [1:0] alu_o_raddr = alu_rd_ptr[0] ? alu_rd_ptr[2:1] : alu_slot1[2:1];
-wire [63:0] alu_pay_e_rd = alu_pay_e[alu_e_raddr];
-wire [63:0] alu_pay_o_rd = alu_pay_o[alu_o_raddr];
-wire [63:0] alu_pay_s0   = alu_rd_ptr[0] ? alu_pay_o_rd : alu_pay_e_rd;
-wire [63:0] alu_pay_s1   = alu_rd_ptr[0] ? alu_pay_e_rd : alu_pay_o_rd;
-
-wire [5:0]  alu_s0_rob_id  = alu_pay_s0[63:58];
-wire [1:0]  alu_s0_op2_src = alu_pay_s0[57:56];
-wire [1:0]  alu_s0_op1_src = alu_pay_s0[55:54];
-wire [3:0]  alu_s0_subtype = alu_pay_s0[53:50];
-wire [5:0]  alu_s0_pwaddr  = alu_pay_s0[49:44];
-wire [5:0]  alu_s0_praddr2 = alu_pay_s0[43:38];
-wire [5:0]  alu_s0_praddr1 = alu_pay_s0[37:32];
-wire [31:0] alu_s0_imm     = alu_pay_s0[31:0];
-
-wire [5:0]  alu_s1_rob_id  = alu_pay_s1[63:58];
-wire [1:0]  alu_s1_op2_src = alu_pay_s1[57:56];
-wire [1:0]  alu_s1_op1_src = alu_pay_s1[55:54];
-wire [3:0]  alu_s1_subtype = alu_pay_s1[53:50];
-wire [5:0]  alu_s1_pwaddr  = alu_pay_s1[49:44];
-wire [5:0]  alu_s1_praddr2 = alu_pay_s1[43:38];
-wire [5:0]  alu_s1_praddr1 = alu_pay_s1[37:32];
-wire [31:0] alu_s1_imm     = alu_pay_s1[31:0];
-
 // 检查操作数是否就绪（只看队头两条）
-wire alu_op1_ready0 = (alu_s0_op1_src != `OP1_REG) || ready_flag_i[alu_s0_praddr1] || 
-                      (alu_s0_praddr1 == alu0_rf_pwaddr_i) || (alu_s0_praddr1 == alu1_rf_pwaddr_i) ||
-                      (alu_s0_praddr1 == mem_pwaddr_i);
-wire alu_op2_ready0 = (alu_s0_op2_src != `OP2_REG) || ready_flag_i[alu_s0_praddr2] || 
-                      (alu_s0_praddr2 == alu0_rf_pwaddr_i) || (alu_s0_praddr2 == alu1_rf_pwaddr_i) ||
-                      (alu_s0_praddr2 == mem_pwaddr_i);
-wire alu_op1_ready1 = (alu_s1_op1_src != `OP1_REG) || ready_flag_i[alu_s1_praddr1] || 
-                      (alu_s1_praddr1 == alu0_rf_pwaddr_i) || (alu_s1_praddr1 == alu1_rf_pwaddr_i) ||
-                      (alu_s1_praddr1 == mem_pwaddr_i);
-wire alu_op2_ready1 = (alu_s1_op2_src != `OP2_REG) || ready_flag_i[alu_s1_praddr2] || 
-                      (alu_s1_praddr2 == alu0_rf_pwaddr_i) || (alu_s1_praddr2 == alu1_rf_pwaddr_i) ||
-                      (alu_s1_praddr2 == mem_pwaddr_i);
-wire alu_dep_mem0 = ((alu_s0_praddr1 == mem_pwaddr_i) || (alu_s0_praddr2 == mem_pwaddr_i)) 
+wire alu_op1_ready0 = (alu_op1_src[alu_slot0] != `OP1_REG) || ready_flag_i[alu_praddr1[alu_slot0]] || 
+                      (alu_praddr1[alu_slot0] == alu0_rf_pwaddr_i) || (alu_praddr1[alu_slot0] == alu1_rf_pwaddr_i) ||
+                      (alu_praddr1[alu_slot0] == mem_pwaddr_i);
+wire alu_op2_ready0 = (alu_op2_src[alu_slot0] != `OP2_REG) || ready_flag_i[alu_praddr2[alu_slot0]] || 
+                      (alu_praddr2[alu_slot0] == alu0_rf_pwaddr_i) || (alu_praddr2[alu_slot0] == alu1_rf_pwaddr_i) ||
+                      (alu_praddr2[alu_slot0] == mem_pwaddr_i);
+wire alu_op1_ready1 = (alu_op1_src[alu_slot1] != `OP1_REG) || ready_flag_i[alu_praddr1[alu_slot1]] || 
+                      (alu_praddr1[alu_slot1] == alu0_rf_pwaddr_i) || (alu_praddr1[alu_slot1] == alu1_rf_pwaddr_i) ||
+                      (alu_praddr1[alu_slot1] == mem_pwaddr_i);
+wire alu_op2_ready1 = (alu_op2_src[alu_slot1] != `OP2_REG) || ready_flag_i[alu_praddr2[alu_slot1]] || 
+                      (alu_praddr2[alu_slot1] == alu0_rf_pwaddr_i) || (alu_praddr2[alu_slot1] == alu1_rf_pwaddr_i) ||
+                      (alu_praddr2[alu_slot1] == mem_pwaddr_i);
+wire alu_dep_mem0 = ((alu_praddr1[alu_slot0] == mem_pwaddr_i) || (alu_praddr2[alu_slot0] == mem_pwaddr_i)) 
                     && (mem_pwaddr_i != 6'b0);
-wire alu_dep_mem1 = ((alu_s1_praddr1 == mem_pwaddr_i) || (alu_s1_praddr2 == mem_pwaddr_i)) 
+wire alu_dep_mem1 = ((alu_praddr1[alu_slot1] == mem_pwaddr_i) || (alu_praddr2[alu_slot1] == mem_pwaddr_i)) 
                     && (mem_pwaddr_i != 6'b0);
 // 选择发射指令：第一条能发射，第二条才能发射
 always @(*) begin
@@ -1666,7 +1643,15 @@ always @(posedge clk) begin
     if (!rst) begin
         for (i = 0; i < 8; i = i + 1) begin
             alu_inst_valid[i] <= 1'b0;
+            alu_rob_id[i] <= 6'b0;
             alu_mask[i] <= 8'b0;
+            alu_subtype[i] <= 4'b0;
+            alu_op1_src[i] <= 2'b0;
+            alu_op2_src[i] <= 2'b0;
+            alu_praddr1[i] <= 6'b0;
+            alu_praddr2[i] <= 6'b0;
+            alu_pwaddr[i] <= 6'b0;
+            alu_imm[i] <= 32'b0;
         end
         alu_wr_ptr <= 3'b0;
         alu_rd_ptr <= 3'b0;
@@ -1731,16 +1716,40 @@ always @(posedge clk) begin
             // 分配指令0
             if (alu_need_slot0) begin
                 alu_inst_valid[alu_wr_ptr] <= 1'b1;
+                alu_rob_id[alu_wr_ptr] <= rob_id_inst0_i;
                 alu_mask[alu_wr_ptr] <= branch_mask_inst0_i;
+                alu_subtype[alu_wr_ptr] <= inst_subtype_port0_i;
+                alu_op1_src[alu_wr_ptr] <= op1_src_port0_i;
+                alu_op2_src[alu_wr_ptr] <= op2_src_port0_i;
+                alu_praddr1[alu_wr_ptr] <= praddr1_inst0_i;
+                alu_praddr2[alu_wr_ptr] <= praddr2_inst0_i;
+                alu_pwaddr[alu_wr_ptr] <= pwaddr_inst0_i;
+                alu_imm[alu_wr_ptr] <= imm_port0_i;
                 // 分配指令1
                 if (alu_need_slot1) begin
                     alu_inst_valid[(alu_wr_ptr + 3'd1) & 3'b111] <= 1'b1;
+                    alu_rob_id[(alu_wr_ptr + 3'd1) & 3'b111] <= rob_id_inst1_i;
                     alu_mask[(alu_wr_ptr + 3'd1) & 3'b111] <= branch_mask_inst1_i;
+                    alu_subtype[(alu_wr_ptr + 3'd1) & 3'b111] <= inst_subtype_port1_i;
+                    alu_op1_src[(alu_wr_ptr + 3'd1) & 3'b111] <= op1_src_port1_i;
+                    alu_op2_src[(alu_wr_ptr + 3'd1) & 3'b111] <= op2_src_port1_i;
+                    alu_praddr1[(alu_wr_ptr + 3'd1) & 3'b111] <= praddr1_inst1_i;
+                    alu_praddr2[(alu_wr_ptr + 3'd1) & 3'b111] <= praddr2_inst1_i;
+                    alu_pwaddr[(alu_wr_ptr + 3'd1) & 3'b111] <= pwaddr_inst1_i;
+                    alu_imm[(alu_wr_ptr + 3'd1) & 3'b111] <= imm_port1_i;
                 end
             end
             else if (alu_need_slot1) begin // 指令0不需要但指令1需要
                 alu_inst_valid[alu_wr_ptr] <= 1'b1;
+                alu_rob_id[alu_wr_ptr] <= rob_id_inst1_i;
                 alu_mask[alu_wr_ptr] <= branch_mask_inst1_i;
+                alu_subtype[alu_wr_ptr] <= inst_subtype_port1_i;
+                alu_op1_src[alu_wr_ptr] <= op1_src_port1_i;
+                alu_op2_src[alu_wr_ptr] <= op2_src_port1_i;
+                alu_praddr1[alu_wr_ptr] <= praddr1_inst1_i;
+                alu_praddr2[alu_wr_ptr] <= praddr2_inst1_i;
+                alu_pwaddr[alu_wr_ptr] <= pwaddr_inst1_i;
+                alu_imm[alu_wr_ptr] <= imm_port1_i;
             end
         end
         // 提交释放掩码
@@ -1750,31 +1759,6 @@ always @(posedge clk) begin
             end
         end
     end
-end
-
-// 载荷写入：两个写口相邻，按奇偶分到不同bank，每个bank只有一个写口
-wire        alu_alloc_en = (~stall_o) && (!jump_flag_i) && (!int_flag_i);
-wire        alu_ins0_v = alu_alloc_en && alu_need_slot0;
-wire [2:0]  alu_ins0_s = alu_wr_ptr;
-wire [63:0] alu_ins0_d = {rob_id_inst0_i, op2_src_port0_i, op1_src_port0_i, inst_subtype_port0_i,
-                          pwaddr_inst0_i, praddr2_inst0_i, praddr1_inst0_i, imm_port0_i};
-
-wire        alu_ins1_v = alu_alloc_en && alu_need_slot1;
-wire [2:0]  alu_ins1_s = alu_need_slot0 ? ((alu_wr_ptr + 3'd1) & 3'b111) : alu_wr_ptr;
-wire [63:0] alu_ins1_d = {rob_id_inst1_i, op2_src_port1_i, op1_src_port1_i, inst_subtype_port1_i,
-                          pwaddr_inst1_i, praddr2_inst1_i, praddr1_inst1_i, imm_port1_i};
-
-wire        alu_we_e = (alu_ins0_v && ~alu_ins0_s[0]) || (alu_ins1_v && ~alu_ins1_s[0]);
-wire [1:0]  alu_wa_e = (alu_ins0_v && ~alu_ins0_s[0]) ? alu_ins0_s[2:1] : alu_ins1_s[2:1];
-wire [63:0] alu_wd_e = (alu_ins0_v && ~alu_ins0_s[0]) ? alu_ins0_d : alu_ins1_d;
-
-wire        alu_we_o = (alu_ins0_v &&  alu_ins0_s[0]) || (alu_ins1_v &&  alu_ins1_s[0]);
-wire [1:0]  alu_wa_o = (alu_ins0_v &&  alu_ins0_s[0]) ? alu_ins0_s[2:1] : alu_ins1_s[2:1];
-wire [63:0] alu_wd_o = (alu_ins0_v &&  alu_ins0_s[0]) ? alu_ins0_d : alu_ins1_d;
-
-always @(posedge clk) begin
-    if (alu_we_e) alu_pay_e[alu_wa_e] <= alu_wd_e;
-    if (alu_we_o) alu_pay_o[alu_wa_o] <= alu_wd_o;
 end
 
 // 输出寄存器
@@ -1793,15 +1777,15 @@ iss_alu u_iss_alu_inst0 (
     // from issue
     .int_flag_i(int_flag_i),                     // 中断标志
     .issue_flag_i(alu_issue_flag_inst0),                   // 发射标志
-    .alu_rob_id_i(alu_s0_rob_id),                   // ROB id
+    .alu_rob_id_i(alu_rob_id[alu_slot0]),                   // ROB id
     .alu_mask_i(alu0_mask_new),                                        // 分支掩码
-    .alu_subtype_i(alu_s0_subtype),                 // 指令子类型
-    .alu_op1_src_i(alu_s0_op1_src),                 // 操作数1来源选择
-    .alu_op2_src_i(alu_s0_op2_src),                 // 操作数2来源选择
-    .alu_praddr1_i(alu_s0_praddr1),                 // 物理寄存器1读地址
-    .alu_praddr2_i(alu_s0_praddr2),                 // 物理寄存器2读地址
-    .alu_pwaddr_i(alu_s0_pwaddr),                   // 物理寄存器写地址
-    .alu_imm_i(alu_s0_imm),                           // 立即数
+    .alu_subtype_i(alu_subtype[alu_slot0]),                 // 指令子类型
+    .alu_op1_src_i(alu_op1_src[alu_slot0]),                 // 操作数1来源选择
+    .alu_op2_src_i(alu_op2_src[alu_slot0]),                 // 操作数2来源选择
+    .alu_praddr1_i(alu_praddr1[alu_slot0]),                 // 物理寄存器1读地址
+    .alu_praddr2_i(alu_praddr2[alu_slot0]),                 // 物理寄存器2读地址
+    .alu_pwaddr_i(alu_pwaddr[alu_slot0]),                   // 物理寄存器写地址
+    .alu_imm_i(alu_imm[alu_slot0]),                           // 立即数
     // to ex
     .alu_inst_valid_o(alu_inst_valid_inst0_o),          // 指令有效标志
     .alu_rob_id_o(alu_rob_id_inst0_o),                   // ROB id
@@ -1820,15 +1804,15 @@ iss_alu u_iss_alu_inst1 (
     // from issue
     .int_flag_i(int_flag_i),                     // 中断标志
     .issue_flag_i(alu_issue_flag_inst1),                   // 发射标志
-    .alu_rob_id_i(alu_s1_rob_id),                   // ROB id
+    .alu_rob_id_i(alu_rob_id[alu_slot1]),                   // ROB id
     .alu_mask_i(alu1_mask_new),                                        // 分支掩码
-    .alu_subtype_i(alu_s1_subtype),                 // 指令子类型
-    .alu_op1_src_i(alu_s1_op1_src),                 // 操作数1来源选择
-    .alu_op2_src_i(alu_s1_op2_src),                 // 操作数2来源选择
-    .alu_praddr1_i(alu_s1_praddr1),                 // 物理寄存器1读地址
-    .alu_praddr2_i(alu_s1_praddr2),                 // 物理寄存器2读地址
-    .alu_pwaddr_i(alu_s1_pwaddr),                   // 物理寄存器写地址
-    .alu_imm_i(alu_s1_imm),                           // 立即数
+    .alu_subtype_i(alu_subtype[alu_slot1]),                 // 指令子类型
+    .alu_op1_src_i(alu_op1_src[alu_slot1]),                 // 操作数1来源选择
+    .alu_op2_src_i(alu_op2_src[alu_slot1]),                 // 操作数2来源选择
+    .alu_praddr1_i(alu_praddr1[alu_slot1]),                 // 物理寄存器1读地址
+    .alu_praddr2_i(alu_praddr2[alu_slot1]),                 // 物理寄存器2读地址
+    .alu_pwaddr_i(alu_pwaddr[alu_slot1]),                   // 物理寄存器写地址
+    .alu_imm_i(alu_imm[alu_slot1]),                           // 立即数
     // to ex
     .alu_inst_valid_o(alu_inst_valid_inst1_o),          // 指令有效标志
     .alu_rob_id_o(alu_rob_id_inst1_o),                   // ROB id
@@ -1846,11 +1830,27 @@ iss_alu u_iss_alu_inst1 (
 
 // Branch发射队列
 reg branch_inst_valid[0:3];        // 指令有效标志
+reg [15:0] branch_inst_addr[0:3];  // 指令地址
+reg [5:0] branch_rob_id[0:3];      // ROB id
+reg branch_pre_flag[0:3];          // 预测标志
+reg [31:0] branch_pre_addr[0:3];   // 预测地址
 reg [7:0] branch_mask[0:3];        // 分支掩码
-
-// 载荷
-(* ram_style = "distributed" *) reg [168:0] branch_pay_e[0:1];   // 槽 0/2
-(* ram_style = "distributed" *) reg [168:0] branch_pay_o[0:1];   // 槽 1/3
+reg [2:0] branch_ras_ptr[0:3];     // RAS快照指针
+reg [2:0] branch_mem_wr_ptr[0:3];  // mem队列写操作快照指针
+reg [2:0] branch_sq_ptr[0:3];      // store queue分配快照指针
+reg [2:0] branch_alu_wr_ptr[0:3];  // ALU队列写操作快照指针
+reg [2:0] branch_branch_wr_ptr[0:3]; // branch队列写操作快照指针
+reg [2:0] branch_mul_div_wr_ptr[0:3]; // mul_div队列写操作快照指针
+reg [2:0] branch_snap_id[0:3];     // 快照id
+reg [2:0] branch_type[0:3];        // 指令类型
+reg [3:0] branch_subtype[0:3];     // 指令子类型
+reg [1:0] branch_op1_src[0:3];     // 操作数1来源选择
+reg [1:0] branch_op2_src[0:3];     // 操作数2来源选择
+reg [5:0] branch_praddr1[0:3];     // 物理寄存器1读地址
+reg [5:0] branch_praddr2[0:3];     // 物理寄存器2读地址
+reg [5:0] branch_pwaddr[0:3];      // 物理寄存器写地址
+reg [31:0] branch_imm[0:3];        // 立即数
+reg [31:0] branch_aux_addr[0:3];   // 辅助地址
 // 指针管理 (Ring Buffer)
 reg [1:0] branch_wr_ptr;      // 写指针 (Dispatch 阶段入队)
 reg [1:0] branch_rd_ptr;      // 读指针 (Issue 阶段出队)
@@ -1864,39 +1864,13 @@ wire [1:0] branch_req = branch_need_slot0 + branch_need_slot1;
 wire branch_stall = (branch_req + branch_count > 3'd4);
 // 发射逻辑
 reg br_issue_flag;
-// 队头载荷读出（只有一个读口，两个bank各读一次再按 rd_ptr[0] 选）
-wire [168:0] br_pay_e_rd = branch_pay_e[branch_rd_ptr[1]];
-wire [168:0] br_pay_o_rd = branch_pay_o[branch_rd_ptr[1]];
-wire [168:0] br_pay     = branch_rd_ptr[0] ? br_pay_o_rd : br_pay_e_rd;
-
-wire [15:0] br_p_inst_addr     = br_pay[168:153];
-wire [5:0]  br_p_rob_id        = br_pay[152:147];
-wire        br_p_pre_flag      = br_pay[146];
-wire [31:0] br_p_pre_addr      = br_pay[145:114];
-wire [2:0]  br_p_ras_ptr       = br_pay[113:111];
-wire [2:0]  br_p_mem_wr_ptr    = br_pay[110:108];
-wire [2:0]  br_p_sq_ptr        = br_pay[107:105];
-wire [2:0]  br_p_alu_wr_ptr    = br_pay[104:102];
-wire [2:0]  br_p_branch_wr_ptr = br_pay[101:99];
-wire [2:0]  br_p_mul_div_wr_ptr= br_pay[98:96];
-wire [2:0]  br_p_snap_id       = br_pay[95:93];
-wire [2:0]  br_p_type          = br_pay[92:90];
-wire [3:0]  br_p_subtype       = br_pay[89:86];
-wire [1:0]  br_p_op1_src       = br_pay[85:84];
-wire [1:0]  br_p_op2_src       = br_pay[83:82];
-wire [5:0]  br_p_praddr1       = br_pay[81:76];
-wire [5:0]  br_p_praddr2       = br_pay[75:70];
-wire [5:0]  br_p_pwaddr        = br_pay[69:64];
-wire [31:0] br_p_imm           = br_pay[63:32];
-wire [31:0] br_p_aux_addr      = br_pay[31:0];
-
-wire br_op1_ready = (br_p_op1_src != `OP1_REG) || ready_flag_i[br_p_praddr1] || 
-                    (br_p_praddr1 == alu0_rf_pwaddr_i) || (br_p_praddr1 == alu1_rf_pwaddr_i) ||
-                    (br_p_praddr1 == mem_pwaddr_i);
-wire br_op2_ready = (br_p_op2_src != `OP2_REG) || ready_flag_i[br_p_praddr2] || 
-                    (br_p_praddr2 == alu0_rf_pwaddr_i) || (br_p_praddr2 == alu1_rf_pwaddr_i) ||
-                    (br_p_praddr2 == mem_pwaddr_i);
-wire br_dep_mem = ((br_p_praddr1 == mem_pwaddr_i) || (br_p_praddr2 == mem_pwaddr_i)) 
+wire br_op1_ready = (branch_op1_src[branch_rd_ptr] != `OP1_REG) || ready_flag_i[branch_praddr1[branch_rd_ptr]] || 
+                    (branch_praddr1[branch_rd_ptr] == alu0_rf_pwaddr_i) || (branch_praddr1[branch_rd_ptr] == alu1_rf_pwaddr_i) ||
+                    (branch_praddr1[branch_rd_ptr] == mem_pwaddr_i);
+wire br_op2_ready = (branch_op2_src[branch_rd_ptr] != `OP2_REG) || ready_flag_i[branch_praddr2[branch_rd_ptr]] || 
+                    (branch_praddr2[branch_rd_ptr] == alu0_rf_pwaddr_i) || (branch_praddr2[branch_rd_ptr] == alu1_rf_pwaddr_i) ||
+                    (branch_praddr2[branch_rd_ptr] == mem_pwaddr_i);
+wire br_dep_mem = ((branch_praddr1[branch_rd_ptr] == mem_pwaddr_i) || (branch_praddr2[branch_rd_ptr] == mem_pwaddr_i)) 
                   && (mem_pwaddr_i != 6'b0);
 always @(*) begin
     br_issue_flag = 1'b0;
@@ -1910,7 +1884,27 @@ always @(posedge clk) begin
     if (!rst) begin
         for (i = 0; i < 4; i = i + 1) begin
             branch_inst_valid[i] <= 1'b0;
+            branch_inst_addr[i] <= 16'b0;
+            branch_rob_id[i] <= 6'b0;
+            branch_pre_flag[i] <= 1'b0;
+            branch_pre_addr[i] <= 32'b0;
             branch_mask[i] <= 8'b0;
+            branch_ras_ptr[i] <= 3'b0;
+            branch_mem_wr_ptr[i] <= 3'b0;
+            branch_sq_ptr[i] <= 3'b0;
+            branch_alu_wr_ptr[i] <= 3'b0;
+            branch_branch_wr_ptr[i] <= 3'b0;
+            branch_mul_div_wr_ptr[i] <= 3'b0;
+            branch_snap_id[i] <= 3'b0;
+            branch_type[i] <= 3'b0;
+            branch_subtype[i] <= 4'b0;
+            branch_op1_src[i] <= 2'b0;
+            branch_op2_src[i] <= 2'b0;
+            branch_praddr1[i] <= 6'b0;
+            branch_praddr2[i] <= 6'b0;
+            branch_pwaddr[i] <= 6'b0;
+            branch_imm[i] <= 32'b0;
+            branch_aux_addr[i] <= 32'b0;
         end
         branch_wr_ptr <= 2'b0;
         branch_rd_ptr <= 2'b0;
@@ -1940,7 +1934,7 @@ always @(posedge clk) begin
             branch_wr_ptr <= branch_rd_ptr; // 队头命中 Kill Mask，整个队列都在错误路上，拉回队头开始写
         end
         else if (branch_inst_valid[branch_rd_ptr]) begin
-            branch_wr_ptr <= restore_branch_wr_ptr_i[1:0]; 
+            branch_wr_ptr <= restore_branch_wr_ptr_i; 
         end
         else begin
             branch_wr_ptr <= branch_rd_ptr; 
@@ -1965,16 +1959,76 @@ always @(posedge clk) begin
             // 分配指令0
             if (branch_need_slot0) begin
                 branch_inst_valid[branch_wr_ptr] <= 1'b1;
+                branch_inst_addr[branch_wr_ptr] <= {inst_addr_i[15:3], 3'b000};
+                branch_rob_id[branch_wr_ptr] <= rob_id_inst0_i;
+                branch_pre_flag[branch_wr_ptr] <= bpu_pre_flag_port0_i;
+                branch_pre_addr[branch_wr_ptr] <= bpu_pre_addr_port0_i;
                 branch_mask[branch_wr_ptr] <= branch_mask_inst0_i;
+                branch_ras_ptr[branch_wr_ptr] <= ras_snap_ptr_i;
+                branch_mem_wr_ptr[branch_wr_ptr] <= mem_wr_ptr;
+                branch_sq_ptr[branch_wr_ptr] <= sq_alloc_ptr;
+                branch_alu_wr_ptr[branch_wr_ptr] <= alu_wr_ptr;
+                branch_branch_wr_ptr[branch_wr_ptr] <= branch_wr_ptr;
+                branch_mul_div_wr_ptr[branch_wr_ptr] <= mul_div_wr_ptr;
+                branch_snap_id[branch_wr_ptr] <= snap_id_inst0_i;
+                branch_type[branch_wr_ptr] <= inst_type_port0_i;
+                branch_subtype[branch_wr_ptr] <= inst_subtype_port0_i;
+                branch_op1_src[branch_wr_ptr] <= op1_src_port0_i;
+                branch_op2_src[branch_wr_ptr] <= op2_src_port0_i;
+                branch_praddr1[branch_wr_ptr] <= praddr1_inst0_i;
+                branch_praddr2[branch_wr_ptr] <= praddr2_inst0_i;
+                branch_pwaddr[branch_wr_ptr] <= pwaddr_inst0_i;
+                branch_imm[branch_wr_ptr] <= imm_port0_i;
+                branch_aux_addr[branch_wr_ptr] <= aux_addr_port0_i;
                 // 分配指令1
                 if (branch_need_slot1) begin
                     branch_inst_valid[(branch_wr_ptr + 2'd1) & 2'b11] <= 1'b1;
+                    branch_inst_addr[(branch_wr_ptr + 2'd1) & 2'b11] <= {inst_addr_i[15:3], 3'b100};
+                    branch_rob_id[(branch_wr_ptr + 2'd1) & 2'b11] <= rob_id_inst1_i;
+                    branch_pre_flag[(branch_wr_ptr + 2'd1) & 2'b11] <= bpu_pre_flag_port1_i;
+                    branch_pre_addr[(branch_wr_ptr + 2'd1) & 2'b11] <= bpu_pre_addr_port1_i;
                     branch_mask[(branch_wr_ptr + 2'd1) & 2'b11] <= branch_mask_inst1_i;
+                    branch_ras_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= ras_snap_ptr_i;
+                    branch_mem_wr_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= mem_wr_ptr;
+                    branch_sq_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= sq_alloc_ptr;
+                    branch_alu_wr_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= alu_wr_ptr;
+                    branch_branch_wr_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= branch_wr_ptr + {2'b0, branch_need_slot0};
+                    branch_mul_div_wr_ptr[(branch_wr_ptr + 2'd1) & 2'b11] <= mul_div_wr_ptr;
+                    branch_snap_id[(branch_wr_ptr + 2'd1) & 2'b11] <= snap_id_inst1_i;
+                    branch_type[(branch_wr_ptr + 2'd1) & 2'b11] <= inst_type_port1_i;
+                    branch_subtype[(branch_wr_ptr + 2'd1) & 2'b11] <= inst_subtype_port1_i;
+                    branch_op1_src[(branch_wr_ptr + 2'd1) & 2'b11] <= op1_src_port1_i;
+                    branch_op2_src[(branch_wr_ptr + 2'd1) & 2'b11] <= op2_src_port1_i;
+                    branch_praddr1[(branch_wr_ptr + 2'd1) & 2'b11] <= praddr1_inst1_i;
+                    branch_praddr2[(branch_wr_ptr + 2'd1) & 2'b11] <= praddr2_inst1_i;
+                    branch_pwaddr[(branch_wr_ptr + 2'd1) & 2'b11] <= pwaddr_inst1_i;
+                    branch_imm[(branch_wr_ptr + 2'd1) & 2'b11] <= imm_port1_i;
+                    branch_aux_addr[(branch_wr_ptr + 2'd1) & 2'b11] <= aux_addr_port1_i;
                 end
             end
             else if (branch_need_slot1) begin // 指令0不需要但指令1需要
                 branch_inst_valid[branch_wr_ptr] <= 1'b1;
+                branch_inst_addr[branch_wr_ptr] <= {inst_addr_i[15:3], 3'b100};
+                branch_rob_id[branch_wr_ptr] <= rob_id_inst1_i;
+                branch_pre_flag[branch_wr_ptr] <= bpu_pre_flag_port1_i;
+                branch_pre_addr[branch_wr_ptr] <= bpu_pre_addr_port1_i;
                 branch_mask[branch_wr_ptr] <= branch_mask_inst1_i;
+                branch_ras_ptr[branch_wr_ptr] <= ras_snap_ptr_i;
+                branch_mem_wr_ptr[branch_wr_ptr] <= mem_wr_ptr + {2'b0, mem_need_slot0};
+                branch_sq_ptr[branch_wr_ptr] <= sq_alloc_ptr + {2'b0, is_store_inst0};
+                branch_alu_wr_ptr[branch_wr_ptr] <= alu_wr_ptr + {2'b0, alu_need_slot0};
+                branch_branch_wr_ptr[branch_wr_ptr] <= branch_wr_ptr + {2'b0, branch_need_slot0};
+                branch_mul_div_wr_ptr[branch_wr_ptr] <= mul_div_wr_ptr + {2'b0, mul_div_need_slot0};
+                branch_snap_id[branch_wr_ptr] <= snap_id_inst1_i;
+                branch_type[branch_wr_ptr] <= inst_type_port1_i;
+                branch_subtype[branch_wr_ptr] <= inst_subtype_port1_i;
+                branch_op1_src[branch_wr_ptr] <= op1_src_port1_i;
+                branch_op2_src[branch_wr_ptr] <= op2_src_port1_i;
+                branch_praddr1[branch_wr_ptr] <= praddr1_inst1_i;
+                branch_praddr2[branch_wr_ptr] <= praddr2_inst1_i;
+                branch_pwaddr[branch_wr_ptr] <= pwaddr_inst1_i;
+                branch_imm[branch_wr_ptr] <= imm_port1_i;
+                branch_aux_addr[branch_wr_ptr] <= aux_addr_port1_i;
             end
         end
         // 提交释放掩码
@@ -1984,42 +2038,6 @@ always @(posedge clk) begin
             end
         end
     end
-end
-
-// 载荷写入
-wire         branch_alloc_en = (~stall_o) && (!jump_flag_i) && (!int_flag_i);
-wire         branch_ins0_v   = branch_alloc_en && branch_need_slot0;
-wire [1:0]   branch_ins0_s   = branch_wr_ptr;
-wire [168:0] branch_ins0_d   = {inst_addr_i[15:3], 3'b000, rob_id_inst0_i, bpu_pre_flag_port0_i, bpu_pre_addr_port0_i,
-                                ras_snap_ptr_i, mem_wr_ptr, sq_alloc_ptr, alu_wr_ptr, {1'b0, branch_wr_ptr}, {1'b0, mul_div_wr_ptr},
-                                snap_id_inst0_i, inst_type_port0_i, inst_subtype_port0_i, op1_src_port0_i, op2_src_port0_i,
-                                praddr1_inst0_i, praddr2_inst0_i, pwaddr_inst0_i, imm_port0_i, aux_addr_port0_i};
-
-// 指令1 的五个指针：指令0已入队时直接用当前指针，否则要补上指令0的消耗
-wire [2:0] br_ins1_mem_wr = mem_wr_ptr     + {branch_need_slot0 ? 3'd0 : {2'b0, mem_need_slot0}};
-wire [2:0] br_ins1_sq     = sq_alloc_ptr   + {branch_need_slot0 ? 3'd0 : {2'b0, is_store_inst0}};
-wire [2:0] br_ins1_alu_wr = alu_wr_ptr     + {branch_need_slot0 ? 3'd0 : {2'b0, alu_need_slot0}};
-wire [2:0] br_ins1_md_wr  = mul_div_wr_ptr + {branch_need_slot0 ? 3'd0 : {2'b0, mul_div_need_slot0}};
-
-wire         branch_ins1_v   = branch_alloc_en && branch_need_slot1;
-wire [1:0]   branch_ins1_s   = branch_need_slot0 ? ((branch_wr_ptr + 2'd1) & 2'b11) : branch_wr_ptr;
-wire [168:0] branch_ins1_d   = {inst_addr_i[15:3], 3'b100, rob_id_inst1_i, bpu_pre_flag_port1_i, bpu_pre_addr_port1_i,
-                                ras_snap_ptr_i, br_ins1_mem_wr, br_ins1_sq, br_ins1_alu_wr,
-                                branch_wr_ptr + {2'b0, branch_need_slot0}, br_ins1_md_wr,
-                                snap_id_inst1_i, inst_type_port1_i, inst_subtype_port1_i, op1_src_port1_i, op2_src_port1_i,
-                                praddr1_inst1_i, praddr2_inst1_i, pwaddr_inst1_i, imm_port1_i, aux_addr_port1_i};
-
-wire         branch_we_e = (branch_ins0_v && ~branch_ins0_s[0]) || (branch_ins1_v && ~branch_ins1_s[0]);
-wire         branch_wa_e = (branch_ins0_v && ~branch_ins0_s[0]) ? branch_ins0_s[1] : branch_ins1_s[1];
-wire [168:0] branch_wd_e = (branch_ins0_v && ~branch_ins0_s[0]) ? branch_ins0_d : branch_ins1_d;
-
-wire         branch_we_o = (branch_ins0_v &&  branch_ins0_s[0]) || (branch_ins1_v &&  branch_ins1_s[0]);
-wire         branch_wa_o = (branch_ins0_v &&  branch_ins0_s[0]) ? branch_ins0_s[1] : branch_ins1_s[1];
-wire [168:0] branch_wd_o = (branch_ins0_v &&  branch_ins0_s[0]) ? branch_ins0_d : branch_ins1_d;
-
-always @(posedge clk) begin
-    if (branch_we_e) branch_pay_e[branch_wa_e] <= branch_wd_e;
-    if (branch_we_o) branch_pay_o[branch_wa_o] <= branch_wd_o;
 end
 
 // 输出寄存器
@@ -2036,27 +2054,27 @@ iss_br u_iss_br (
     // from issue
     .int_flag_i(int_flag_i),                 // 中断标志
     .issue_flag_i(br_issue_flag),               // 发射标志
-    .bpu_pre_flag_i(br_p_pre_flag),           // 预测标志
-    .bpu_pre_addr_i(br_p_pre_addr),           // 预测地址
-    .inst_addr_i(br_p_inst_addr),               // 指令地址
-    .rob_id_i(br_p_rob_id),                   // ROB id
+    .bpu_pre_flag_i(branch_pre_flag[branch_rd_ptr]),           // 预测标志
+    .bpu_pre_addr_i(branch_pre_addr[branch_rd_ptr]),           // 预测地址
+    .inst_addr_i(branch_inst_addr[branch_rd_ptr]),               // 指令地址
+    .rob_id_i(branch_rob_id[branch_rd_ptr]),                   // ROB id
     .mask_i(br_mask_new),                                 // 分支掩码
-    .ras_ptr_i(br_p_ras_ptr),            // RAS快照指针
-    .mem_wr_ptr_i(br_p_mem_wr_ptr),            // mem队列写操作快照指针
-    .sq_ptr_i(br_p_sq_ptr),            // store queue快照指针
-    .alu_wr_ptr_i(br_p_alu_wr_ptr),            // ALU队列写操作快照指针
-    .branch_wr_ptr_i(br_p_branch_wr_ptr),      // branch队列写操作快照指针
-    .mul_div_wr_ptr_i(br_p_mul_div_wr_ptr),    // mul_div队列写操作快照指针
-    .snap_id_i(br_p_snap_id),            // 快照id
-    .type_i(br_p_type),               // 指令类型
-    .subtype_i(br_p_subtype),            // 指令子类型
-    .op1_src_i(br_p_op1_src),            // 操作数1来源选择
-    .op2_src_i(br_p_op2_src),            // 操作数2来源选择
-    .praddr1_i(br_p_praddr1),            // 物理寄存器1读地址
-    .praddr2_i(br_p_praddr2),            // 物理寄存器2读地址
-    .pwaddr_i(br_p_pwaddr),              // 物理寄存器写地址
-    .imm_i(br_p_imm),               // 立即数
-    .aux_addr_i(br_p_aux_addr),          // 辅助地址
+    .ras_ptr_i(branch_ras_ptr[branch_rd_ptr]),            // RAS快照指针
+    .mem_wr_ptr_i(branch_mem_wr_ptr[branch_rd_ptr]),            // mem队列写操作快照指针
+    .sq_ptr_i(branch_sq_ptr[branch_rd_ptr]),            // store queue快照指针
+    .alu_wr_ptr_i(branch_alu_wr_ptr[branch_rd_ptr]),            // ALU队列写操作快照指针
+    .branch_wr_ptr_i(branch_branch_wr_ptr[branch_rd_ptr]),      // branch队列写操作快照指针
+    .mul_div_wr_ptr_i(branch_mul_div_wr_ptr[branch_rd_ptr]),    // mul_div队列写操作快照指针
+    .snap_id_i(branch_snap_id[branch_rd_ptr]),            // 快照id
+    .type_i(branch_type[branch_rd_ptr]),               // 指令类型
+    .subtype_i(branch_subtype[branch_rd_ptr]),            // 指令子类型
+    .op1_src_i(branch_op1_src[branch_rd_ptr]),            // 操作数1来源选择
+    .op2_src_i(branch_op2_src[branch_rd_ptr]),            // 操作数2来源选择
+    .praddr1_i(branch_praddr1[branch_rd_ptr]),            // 物理寄存器1读地址
+    .praddr2_i(branch_praddr2[branch_rd_ptr]),            // 物理寄存器2读地址
+    .pwaddr_i(branch_pwaddr[branch_rd_ptr]),              // 物理寄存器写地址
+    .imm_i(branch_imm[branch_rd_ptr]),               // 立即数
+    .aux_addr_i(branch_aux_addr[branch_rd_ptr]),          // 辅助地址
     // to ex
     .inst_valid_o(br_inst_valid_o),          // 指令有效标志
     .inst_addr_o(br_inst_addr_o),          // 指令地址
@@ -2601,7 +2619,7 @@ always @(posedge clk) begin
             mul_div_wr_ptr <= mul_div_rd_ptr; // 队头命中 Kill Mask，整个队列都在错误路上，拉回队头开始写
         end
         else if (mul_div_inst_valid[mul_div_rd_ptr]) begin
-            mul_div_wr_ptr <= restore_mul_div_wr_ptr_i[1:0]; 
+            mul_div_wr_ptr <= restore_mul_div_wr_ptr_i; 
         end
         else begin
             mul_div_wr_ptr <= mul_div_rd_ptr; 

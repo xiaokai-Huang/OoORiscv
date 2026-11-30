@@ -29,7 +29,6 @@ module br_rf_ex (
     input [31:0] br_aux_addr_i,         // branch辅助地址
     input br_bpu_pre_match_i,           // 预测地址与分支目标地址一致
     input [31:0] br_pc_plus4_i,         // 分支指令的PC+4
-    input [31:0] br_pre_minus_imm_i,    // 预测地址-立即数(JALR比较用)
 
     // from clint
     input int_flag_i,                   // 中断标志
@@ -56,8 +55,7 @@ module br_rf_ex (
     output reg [31:0] br_imm_o,              // branch立即数
     output reg [31:0] br_aux_addr_o,         // branch辅助地址
     output reg br_bpu_pre_match_o,           // 预测地址与分支目标地址一致
-    output reg [31:0] br_pc_plus4_o,         // 分支指令的PC+4
-    output reg [31:0] br_pre_minus_imm_o     // 预测地址-立即数(JALR比较用)
+    output reg [31:0] br_pc_plus4_o          // 分支指令的PC+4
 );
 
 always @(posedge clk) begin
@@ -94,7 +92,6 @@ always @(posedge clk) begin
     br_aux_addr_o <= br_aux_addr_i;
     br_bpu_pre_match_o <= br_bpu_pre_match_i;
     br_pc_plus4_o <= br_pc_plus4_i;
-    br_pre_minus_imm_o <= br_pre_minus_imm_i;
 end
 
 
